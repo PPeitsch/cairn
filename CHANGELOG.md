@@ -11,6 +11,13 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+### Fixed
+
+- The "Links over time" diagram in the web view: arcs over a lane no longer go off the top and
+  get cut off, several arcs into one doc nest at different heights and land apart instead of
+  drawing over each other, and an edge to another lane runs in the space between the lanes
+  instead of under the nodes of its own lane.
+
 ## [0.6.1] - 2026-11-29
 
 ### Fixed

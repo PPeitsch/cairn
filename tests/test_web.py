@@ -1,6 +1,7 @@
 """`cairn serve`: the views as HTML (without a server) and the server itself on a free port."""
 
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -171,6 +172,29 @@ def test_the_group_of_links_as_a_diagram(store):
     assert "<span>plan" not in graph and '<i class="k-plan"></i>plan' in graph
     assert "lgraph-card" not in web.route(store, f"/doc/{suelto.name}")[1]   # no links, no diagram
 
+
+def test_the_diagram_keeps_its_edges_inside_and_apart(store, monkeypatch):
+    # a reference from earlier that day, then four plans: the first three point at the last one
+    # (arcs over the lane, the case that got cut off and drawn on top of each other) and the
+    # last one references the reference (another lane, several columns back)
+    monkeypatch.setenv("CAIRN_NOW", "2026-03-10T11:00:00+00:00")
+    ref = docs.new(store, "api", "vision", "ref", "api").doc
+    monkeypatch.setenv("CAIRN_NOW", "2026-03-10T12:00:00+00:00")
+    plans = [_plan(store, f"fase{i}") for i in range(4)]
+    for p in plans[:3]:
+        docs.link(store, p.name, "plan", plans[3].name)
+    docs.link(store, plans[3].name, "references", ref.name)
+    _, body = web.route(store, f"/doc/{plans[3].name}")
+    edges = {k: [] for k in ("plan", "references")}
+    for kind, d in re.findall(r'class="lg-edge k-(\w+)" d="([^"]+)"', body):
+        edges[kind].append([float(n) for n in re.findall(r"-?[\d.]+", d)])
+    assert len(edges["plan"]) == 3 and len(edges["references"]) == 1
+    assert all(n >= 0 for path in edges["plan"] for n in path)          # nothing above the top
+    assert len({tuple(path[-2:]) for path in edges["plan"]}) == 3       # each arrow lands apart
+    x, y = (float(n) for n in re.search(
+        r'<g class="lg-node t-plan here">.*?<rect x="([\d.]+)" y="([\d.]+)"', body).groups())
+    x1, y1 = edges["references"][0][:2]
+    assert y1 == y + web._NODE_H and x < x1    # leaves through the bottom, not the side
 
 def test_link_group_is_bounded(store, monkeypatch):
     monkeypatch.setattr(web, "GROUP_MAX", 3)
