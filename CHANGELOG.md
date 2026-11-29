@@ -11,6 +11,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-29
+
 ### Fixed
 
 - `search --fts` (and `cairn_search` with `fts=true`) no longer fails on a word with punctuation:
@@ -110,7 +112,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/PPeitsch/cairn/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/PPeitsch/cairn/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/PPeitsch/cairn/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PPeitsch/cairn/compare/v0.3.0...v0.4.0
