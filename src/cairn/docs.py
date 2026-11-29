@@ -556,20 +556,52 @@ class FtsHit:
     snippet: str        # the part of the doc where it matches, with the match between «»
 
 
+# In FTS5 a bare word is only letters, digits and "_" (and a trailing * for a prefix): `-`, `.`,
+# `:` and the like are syntax, so `timetrack-deploy` asks for a column named "deploy".
+_FTS_WORD = re.compile(r"\w+\*?")
+_FTS_TOKEN = re.compile(r'"[^"]*"|\S+')
+
+
+def fts_quote(query: str) -> str:
+    """The query with every word that has punctuation as a phrase: `timetrack-deploy
+    pronostic.ar` -> `"timetrack-deploy" "pronostic.ar"`. Phrases, AND/OR/NOT and prefixes stay
+    as they are; a token with no letters or digits is dropped."""
+    out = []
+    for token in _FTS_TOKEN.findall(query):
+        if token in ("AND", "OR", "NOT") or _FTS_WORD.fullmatch(token) or (
+                len(token) > 1 and token.startswith('"') and token.endswith('"')):
+            out.append(token)
+        elif re.search(r"\w", token):
+            out.append('"' + token.replace('"', '""') + '"')
+    return " ".join(out)
+
+
 def search_fts(store: Store, query: str, scopes: tuple[str, ...] = SCOPES,
                limit: int = 20) -> tuple[list[FtsHit], int]:
     """Full-text search (FTS5 syntax, ignoring accents and case), by relevance. Returns up to
     `limit` results, each with the snippet where it matches, and how many docs match in total
-    (to say so if the list was cut)."""
+    (to say so if the list was cut). A query that is not valid FTS5 because of punctuation in a
+    word (`timetrack-deploy`, `deploy.sh`) is tried again with those words as phrases."""
     marks = ",".join("?" * len(scopes))
     where = f"FROM docs_fts f JOIN docs d ON d.id = f.doc_id WHERE docs_fts MATCH ? AND d.scope IN ({marks})"
-    try:
+
+    def run(q: str) -> tuple[list[sqlite3.Row], int]:
         rows = store.projection.db.execute(
             f"SELECT d.*, snippet(docs_fts, -1, '«', '»', ' … ', 20) AS snippet {where} "
-            "ORDER BY bm25(docs_fts) LIMIT ?", (query, *scopes, limit)).fetchall()
-        total = store.projection.db.execute(f"SELECT count(*) {where}", (query, *scopes)).fetchone()[0]
+            "ORDER BY bm25(docs_fts) LIMIT ?", (q, *scopes, limit)).fetchall()
+        total = store.projection.db.execute(f"SELECT count(*) {where}", (q, *scopes)).fetchone()[0]
+        return rows, total
+
+    try:
+        rows, total = run(query)
     except sqlite3.OperationalError as e:      # invalid FTS5 syntax
-        raise CairnError(f"Invalid FTS query: {e}") from None
+        quoted = fts_quote(query)
+        if not quoted or quoted == query:
+            raise CairnError(f"Invalid FTS query: {e}") from None
+        try:
+            rows, total = run(quoted)
+        except sqlite3.OperationalError:
+            raise CairnError(f"Invalid FTS query: {e}") from None
     return [FtsHit(_doc_from_row(store, r), " ".join(r["snippet"].split())) for r in rows], total
 
 
