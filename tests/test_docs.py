@@ -360,6 +360,24 @@ def test_search(poblado, capsys):
     assert "Invalid FTS query" in run(capsys, "search", "--fts", '"', ok=False).err
 
 
+def test_fts_quote():
+    assert docs.fts_quote("timetrack-deploy upstream sync") == '"timetrack-deploy" upstream sync'
+    assert docs.fts_quote("pronostic.ar OR deploy.sh") == '"pronostic.ar" OR "deploy.sh"'
+    assert docs.fts_quote('gh: "pull request" time*') == '"gh:" "pull request" time*'
+    assert docs.fts_quote('say"hi -') == '"say""hi"'
+    assert docs.fts_quote('"') == ""
+
+
+def test_search_fts_with_punctuation(poblado, capsys):
+    # Invalid as FTS5 ("no such column", "syntax error near ."): tried again as phrases
+    for query in ("server-tardaba", "fin.de.mes", "server: tardaba"):
+        hits, total = docs.search_fts(poblado, query)
+        assert total >= 1, query
+    hits, _ = docs.search_fts(poblado, "tardaba-nada")
+    assert hits == []
+    assert "1 doc(s), by relevance" in run(capsys, "search", "--fts", "tardaba.").out
+
+
 def test_weekly(poblado, capsys, monkeypatch):
     out = run(capsys, "weekly").out
     assert "1 pieces of work closed" in out and "[bug]   1 bugs" in out

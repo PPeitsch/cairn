@@ -11,6 +11,13 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+### Fixed
+
+- `search --fts` (and `cairn_search` with `fts=true`) no longer fails on a word with punctuation:
+  `timetrack-deploy` was read by FTS5 as a column named "deploy", and `pronostic.ar` or
+  `deploy.sh` were a syntax error. A query that FTS5 rejects is tried again with those words as
+  phrases (`"timetrack-deploy"`); operators, phrases and prefixes are kept.
+
 ## [0.6.0] - 2026-10-24
 
 ### Added
