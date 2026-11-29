@@ -596,8 +596,9 @@ def outline(text: str) -> str:
 GROUP_MAX = 24              # past this many docs, the ones farthest from the doc are left out
 LANES = ("plan", "bug", "infra", "handoff", "ref")
 _FIT = 860                  # the card's inner width on a wide screen: the columns spread to fill it
-_NODE_H, _LANE_H, _LEFT, _TOP, _AXIS = 44, 72, 64, 14, 30
+_NODE_H, _LANE_H, _LEFT, _TOP, _AXIS = 44, 84, 64, 14, 30
 _NODE_MIN, _NODE_MAX, _GAP_MIN = 128, 176, 52
+_ARC_MIN, _ARC_STEP, _ARC_MAX = 16, 7, 44
 
 
 def link_group(store: Store, doc: Doc) -> list[Doc]:
@@ -636,12 +637,24 @@ def _short_title(doc: Doc, width: int = 21) -> list[str]:
     return [x if len(x) <= width else x[:width - 1] + "…" for x in lines]
 
 
+def _arc_bend(span: int) -> float:
+    """How far a same-lane arc over (or under) `span - 1` docs pulls away from the nodes: the
+    longer it is, the farther, so arcs to the same doc nest instead of drawing one over the
+    other. Capped so it stays in the space between two lanes (it peaks at 3/4 of this)."""
+    return min(_ARC_MAX, _ARC_MIN + _ARC_STEP * (span - 2))
+
+
 def _edge(a: tuple[float, float, int, int], b: tuple[float, float, int, int], nw: float) -> str:
     """The path from node `a` to node `b` (x, y of the top left corner, column, lane; `nw`, the
     node's width). Arrows that go forward in time leave from above the middle and the ones that
-    go back from below, so a pair (`origin` / `references`) does not draw on top of itself; on
-    the same lane and with docs in between, the line arcs over (or under) them; in the same
-    column, it goes straight down (or up)."""
+    go back from below, so a pair (`origin` / `references`) does not draw on top of itself.
+    - Same column: straight down (or up).
+    - Same lane, next column: a straight line between their sides.
+    - Same lane, docs in between: an arc over (forward) or under (back) them; the longer the
+      arc, the higher it goes and the farther apart its ends, so several arcs into one doc nest.
+    - Another lane: it leaves through the bottom (or top) edge and enters through the top (or
+      bottom) with vertical tangents, so it stays in the space between the lanes instead of
+      running under the nodes of its own lane."""
     (ax, ay, ac, al), (bx, by, bc, bl) = a, b
     if ac == bc:
         down = bl > al
@@ -649,11 +662,21 @@ def _edge(a: tuple[float, float, int, int], b: tuple[float, float, int, int], nw
         y1, y2 = (ay + _NODE_H, by) if down else (ay, by + _NODE_H)
         return f"M{x:.0f},{y1:.0f} L{x:.0f},{y2:.0f}"
     up = bc > ac
-    if al == bl and abs(bc - ac) > 1:
-        sy = ay if up else ay + _NODE_H
-        bend = -24 if up else 24
-        x1, x2 = ax + nw / 2 + (12 if up else -12), bx + nw / 2 + (-12 if up else 12)
+    span = abs(bc - ac)
+    if al == bl and span > 1:
+        o = min(nw / 2 - 4, 12 + 11 * (span - 2))
+        if up:
+            sy, bend, x1, x2 = ay, -_arc_bend(span), ax + nw - o, bx + o
+        else:
+            sy, bend, x1, x2 = ay + _NODE_H, _arc_bend(span), ax + o, bx + nw - o
         return f"M{x1:.0f},{sy:.0f} C{x1:.0f},{sy + bend:.0f} {x2:.0f},{sy + bend:.0f} {x2:.0f},{sy:.0f}"
+    if al != bl:
+        down = bl > al
+        o = min(nw / 2 - 6, 8 + 5 * span)
+        x1, x2 = ax + nw / 2 + (o if up else -o), bx + nw / 2 + (-o if up else o)
+        y1, y2 = (ay + _NODE_H, by) if down else (ay, by + _NODE_H)
+        my = (y1 + y2) / 2
+        return f"M{x1:.0f},{y1:.0f} C{x1:.0f},{my:.0f} {x2:.0f},{my:.0f} {x2:.0f},{y2:.0f}"
     dy = -8 if up else 8
     x1 = ax + nw if up else ax
     x2 = bx if up else bx + nw
@@ -682,12 +705,18 @@ def link_graph(store: Store, doc: Doc) -> str:
             cols.append((_when(d), set()))
         cols[-1][1].add(lane)
         where[d.id] = (len(cols) - 1, lane)
+    ids = {d.id for d in group}
+    # room above the first lane for the arcs that go over it (they would be cut off)
+    arcs = [where[dst][0] - where[d.id][0] for d in group for kind, dst in d.links
+            if dst in ids and kind in docs.LINK_KINDS and where[d.id][1] == where[dst][1] == 0
+            and where[dst][0] - where[d.id][0] > 1]
+    top = _TOP + (round(.75 * _arc_bend(max(arcs))) + 4 if arcs else 0)
     col = max(_NODE_MIN + _GAP_MIN, (_FIT - _LEFT) / len(cols))
     nw = min(_NODE_MAX, col - _GAP_MIN)
     pad = (col - nw) / 2
-    pos = {i: (_LEFT + c * col + pad, _TOP + lane * _LANE_H, c, lane) for i, (c, lane) in where.items()}
+    pos = {i: (_LEFT + c * col + pad, top + lane * _LANE_H, c, lane) for i, (c, lane) in where.items()}
     width = round(_LEFT + len(cols) * col)
-    height = _TOP + len(lanes) * _LANE_H + _AXIS
+    height = top + len(lanes) * _LANE_H + _AXIS
     out = [f'<svg class="lgraph" width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
            f'style="min-width:{round(width * .88)}px;max-width:{round(width * 1.12)}px" '
            f'role="img" aria-label="Links of this doc over time">', "<defs>"]
@@ -697,18 +726,17 @@ def link_graph(store: Store, doc: Doc) -> str:
                    'd="M0,0 L10,5 L0,10 z"/></marker>')
     out.append("</defs>")
     for i, t in enumerate(lanes):
-        y = _TOP + i * _LANE_H
-        out.append(f'<rect class="lg-lane" x="0" y="{y - 8}" width="{width}" height="{_LANE_H - 4}" rx="6"/>'
+        y = top + i * _LANE_H
+        out.append(f'<rect class="lg-lane" x="0" y="{y - 8}" width="{width}" height="{_NODE_H + 24}" rx="6"/>'
                    f'<text class="lg-lane-t" x="10" y="{y + _NODE_H / 2 + 4:.0f}">{esc(t)}</text>')
-    axis_y = _TOP + len(lanes) * _LANE_H + 10
+    axis_y = top + len(lanes) * _LANE_H + 10
     for i, (when, _) in enumerate(cols):
         if i and when == cols[i - 1][0]:
             continue
         x = _LEFT + i * col
         if i:
-            out.append(f'<line class="lg-sep" x1="{x:.0f}" y1="{_TOP - 8}" x2="{x:.0f}" y2="{axis_y - 2}"/>')
+            out.append(f'<line class="lg-sep" x1="{x:.0f}" y1="{top - 8}" x2="{x:.0f}" y2="{axis_y - 2}"/>')
         out.append(f'<text class="lg-date" x="{x + pad:.0f}" y="{axis_y + 8}">{esc(fmt_date(when))}</text>')
-    ids = {d.id for d in group}
     for d in group:
         for kind, dst in d.links:
             if dst in ids and kind in docs.LINK_KINDS:
