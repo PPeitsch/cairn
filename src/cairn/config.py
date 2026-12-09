@@ -18,6 +18,9 @@
                      show_max_chars (default 8000: cairn_show returns a longer doc as an outline),
                      search_max_docs (default 15) and search_max_lines (default 3): the cap on
                      what cairn_search returns with a regex
+    [usage]          section (default "Usage": the section `cairn usage --doc` and `cairn append`
+                     write to), format (the line for a session; placeholders {date}, {session},
+                     {tokens}, {output}, {peak}, {turns}, {models}, {subagents}, {note})
     [claude_code]    mcp_name (default "cairn"), start_timeout (default 30), end_timeout (10)
     [sync]           auto = "true" | "false"   (background sync and sync in the hooks; default
                      true), timeout (seconds per remote, default 60), hook_timeout (the pull in
@@ -148,6 +151,8 @@ class Config:
     show_max_chars: int = 8000
     search_max_docs: int = 15
     search_max_lines: int = 3
+    usage_section: str = "Usage"
+    usage_format: str = ""   # empty: usage.DEFAULT_FORMAT
     mcp_name: str = "cairn"
     start_timeout: int = 30
     end_timeout: int = 10
@@ -252,6 +257,7 @@ def load() -> Config:
     sync = _table(raw, "sync", path)
     mcp = _table(raw, "mcp", path)
     cc = _table(raw, "claude_code", path)
+    usage = _table(raw, "usage", path)
     auto = str(sync.get("auto", "true")) != "false"
     mcp_name = str(cc.get("mcp_name") or "cairn")
     if not re.fullmatch(r"[A-Za-z0-9_-]+", mcp_name):
@@ -273,6 +279,8 @@ def load() -> Config:
         show_max_chars=_num(mcp, "show_max_chars", 8000, int, "mcp", path),
         search_max_docs=_num(mcp, "search_max_docs", 15, int, "mcp", path),
         search_max_lines=_num(mcp, "search_max_lines", 3, int, "mcp", path),
+        usage_section=str(usage.get("section") or "Usage"),
+        usage_format=str(usage.get("format") or ""),
         mcp_name=mcp_name,
         start_timeout=_num(cc, "start_timeout", 30, int, "claude_code", path),
         end_timeout=_num(cc, "end_timeout", 10, int, "claude_code", path),

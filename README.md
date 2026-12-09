@@ -218,6 +218,11 @@ cairn link <doc> <origin|references|plan> <other> [--remove]   # <doc> gets <oth
 cairn rename <doc> <new-name>               # also fixes the mentions in every doc; the old name still finds it
 cairn delete <doc> [reason]                 # out of every listing, its name free; undone by restore
 cairn restore [<doc>]                       # brings a deleted doc back; with no doc, lists them
+cairn append <doc> [--section S] --text T | --stdin   # at the end of a section, created if missing
+
+cairn usage [--session <id|.jsonl>] [--doc <doc>] [--note N] [--json]
+                                            # what a Claude Code session spent: tokens, peak context,
+                                            # turns, models, subagents; --doc: one line in its usage section
 
 cairn list [wip|done|ref|all] [--by-repo]   # by repo: with counts and date of the last change
 cairn search <regex> [scope]                # or --fts <query> by relevance
