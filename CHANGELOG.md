@@ -11,6 +11,20 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
+### Added
+
+- `cairn usage`: what a Claude Code session spent, read from its transcript: tokens processed
+  (input, cache written and read, output), the peak context (the largest request of the main
+  conversation, how full its window got), turns, models, and what its subagents spent. With no
+  `--session` it reads the current one (`CLAUDE_CODE_SESSION_ID`); `--doc` appends one line to
+  that doc's usage section, `--note` says what the session was about, `--json` gives it all.
+- `cairn append <doc>`: text at the end of a section (created at the end of the body if there is
+  none), from `--text` or `--stdin`. Default section: `[usage] section`, "Usage".
+- `[usage]` in the config: `section` and `format` (the line, with `{date}`, `{session}`,
+  `{tokens}`, `{output}`, `{peak}`, `{turns}`, `{models}`, `{subagents}` and `{note}`).
+
 ## [0.6.2] - 2026-11-29
 
 ### Fixed
@@ -121,7 +135,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/PPeitsch/cairn/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/PPeitsch/cairn/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/PPeitsch/cairn/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/PPeitsch/cairn/compare/v0.5.0...v0.6.0

@@ -22,6 +22,7 @@ from cairn import (
     reading,
     sync,
     tree,
+    usage,
 )
 from cairn.context import repo_of_path
 from cairn.markdown import first_sentences, fmt_date
@@ -366,6 +367,40 @@ def cmd_edit(args) -> int:
             r = edit.interactive(store, args.doc)
     print(f"Saved: {r.doc.name}" if r.extra.get("changed") else f"No changes: {r.doc.name}")
     _warn_all(r.warnings)
+    return 0
+
+
+def _append(store: Store, ref: str, section: str, text: str) -> str:
+    doc = docs.find(store, ref)
+    r = edit.apply(store, ref, body=usage.append_section(doc.body, section, text),
+                   expected_head=doc.head)
+    return r.doc.name
+
+
+def cmd_append(args) -> int:
+    text = sys.stdin.read() if args.stdin else args.text
+    if not text or not text.strip():
+        raise CairnError("append: nothing to append (--text or --stdin)")
+    with _open() as store:
+        section = args.section or store.config.usage_section
+        name = _append(store, args.doc, section, text)
+    print(f"Appended to {name} ({section})")
+    return 0
+
+
+def cmd_usage(args) -> int:
+    s = usage.summarize(usage.find_transcript(args.session))
+    if args.json:
+        print(json.dumps(s, ensure_ascii=False, indent=2))
+        return 0
+    cfg = config.load()
+    ln = usage.line(s, cfg.usage_format, args.note or "")
+    if not args.doc:
+        print(ln)
+        return 0
+    with _open() as store:
+        name = _append(store, args.doc, store.config.usage_section, ln)
+    print(f"{name}: {ln}")
     return 0
 
 
@@ -739,6 +774,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--set", action="append", metavar="KEY=VALUE", help="a front-matter field")
     p.add_argument("--unset", action="append", metavar="KEY", help="removes a front-matter field")
     p.set_defaults(func=cmd_edit)
+
+    p = sub.add_parser("append", help="appends text at the end of a section of a doc "
+                       "(created if missing; default: the [usage] section)")
+    p.add_argument("doc")
+    p.add_argument("--section", help="the section title (default: [usage] section, \"Usage\")")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--text")
+    g.add_argument("--stdin", action="store_true")
+    p.set_defaults(func=cmd_append)
+
+    p = sub.add_parser("usage", help="what a Claude Code session spent (tokens, peak context, "
+                       "turns, models); with --doc, one line in that doc's usage section")
+    p.add_argument("--session", help="session id or .jsonl (default: the current one, "
+                   "CLAUDE_CODE_SESSION_ID)")
+    p.add_argument("--doc", help="append the line to this doc's [usage] section")
+    p.add_argument("--note", help="what the session was about, at the end of the line")
+    p.add_argument("--json", action="store_true", help="the whole summary, as JSON")
+    p.set_defaults(func=cmd_usage)
 
     p = sub.add_parser("show", help="shows a doc as a file; `doc@rev` shows a revision")
     p.add_argument("doc", help="name or id, with @<hash> or @~N for a revision")
