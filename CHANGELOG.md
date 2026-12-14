@@ -36,6 +36,7 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   `--allowed-host` limits the `Host` headers it accepts. Over HTTP the instructions ask the agent
   to pass `repo=`. The stdio server is unchanged. See
   [Serving the MCP over HTTPS](README.md#serving-the-mcp-over-https).
+
 ## [0.7.0] - 2026-12-09
 
 ### Added
