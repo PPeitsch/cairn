@@ -13,13 +13,6 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ### Added
 
-- `cairn mcp --http`: the MCP server over Streamable HTTP, for agents that do not run on a node
-  (Claude Code on the web, a custom connector in the Claude apps). Every request needs
-  `Authorization: Bearer <token>`, from `--token-file` or `CAIRN_MCP_TOKEN` (at least 32
-  characters); it listens on `127.0.0.1:8738` by default, for a reverse proxy that adds TLS, and
-  `--allowed-host` limits the `Host` headers it accepts. Over HTTP the instructions ask the agent
-  to pass `repo=`. The stdio server is unchanged. See
-  [Serving the MCP over HTTPS](README.md#serving-the-mcp-over-https).
 - `cairn mcp --http --oauth --public-url https://<name>`: OAuth 2.1 for the HTTP server, so a
   custom connector in the Claude apps can connect with **OAuth** as its authentication and no
   request headers. Claude registers itself (dynamic client registration, only Claude's own
@@ -32,6 +25,17 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   The static token keeps working, and becomes optional. See
   [Signing in with OAuth](README.md#signing-in-with-oauth).
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- `cairn mcp --http`: the MCP server over Streamable HTTP, for agents that do not run on a node
+  (Claude Code on the web, a custom connector in the Claude apps). Every request needs
+  `Authorization: Bearer <token>`, from `--token-file` or `CAIRN_MCP_TOKEN` (at least 32
+  characters); it listens on `127.0.0.1:8738` by default, for a reverse proxy that adds TLS, and
+  `--allowed-host` limits the `Host` headers it accepts. Over HTTP the instructions ask the agent
+  to pass `repo=`. The stdio server is unchanged. See
+  [Serving the MCP over HTTPS](README.md#serving-the-mcp-over-https).
 ## [0.7.0] - 2026-12-09
 
 ### Added
@@ -156,7 +160,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/PPeitsch/cairn/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/PPeitsch/cairn/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/PPeitsch/cairn/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/PPeitsch/cairn/compare/v0.6.0...v0.6.1
