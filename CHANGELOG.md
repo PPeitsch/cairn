@@ -11,6 +11,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
 ### Added
 
 - `cairn mcp --http`: the MCP server over Streamable HTTP, for agents that do not run on a node
@@ -145,7 +147,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/PPeitsch/cairn/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/PPeitsch/cairn/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/PPeitsch/cairn/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/PPeitsch/cairn/compare/v0.6.0...v0.6.1
