@@ -11,6 +11,16 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+### Added
+
+- `cairn mcp --http`: the MCP server over Streamable HTTP, for agents that do not run on a node
+  (Claude Code on the web, a custom connector in the Claude apps). Every request needs
+  `Authorization: Bearer <token>`, from `--token-file` or `CAIRN_MCP_TOKEN` (at least 32
+  characters); it listens on `127.0.0.1:8738` by default, for a reverse proxy that adds TLS, and
+  `--allowed-host` limits the `Host` headers it accepts. Over HTTP the instructions ask the agent
+  to pass `repo=`. The stdio server is unchanged. See
+  [Serving the MCP over HTTPS](README.md#serving-the-mcp-over-https).
+
 ## [0.7.0] - 2026-12-09
 
 ### Added
