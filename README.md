@@ -415,9 +415,17 @@ front of it. The node keeps syncing with the others as usual, so this is typical
      --header "Authorization: Bearer <token>"`, or in a repo's `.mcp.json` with
      `"headers": {"Authorization": "Bearer ${CAIRN_MCP_TOKEN}"}`.
    - **Claude apps** (claude.ai, and through it Claude Code on the web): a custom connector with
-     that URL, signed in with an API key sent as that header. Anthropic's servers make the
-     requests, so the proxy has to be reachable from the internet, or at least from Anthropic's
-     published IP ranges.
+     that URL, **No sign-in** as its authentication, and under **Request headers** the
+     `authorization` header with the value `Bearer <token>` (Claude sends the value exactly as
+     typed, so the `Bearer ` prefix goes in it). Request headers are in beta and only some
+     accounts see them: if the dialog has no **Request headers** section, the Claude apps cannot
+     send the token and the connector will not connect. Do not remove the token to get around
+     it. Anthropic's servers make the requests, so the proxy has to be reachable from the
+     internet, or at least from Anthropic's published IP ranges.
+
+With `--allowed-host`, a request that carries an `Origin` header is refused with a 403 (browsers
+send one, server-side clients usually do not): a client that fails with a 403 is hitting that
+check.
 
 `--host`, `--port` (default 8738) and `--path` (default `/mcp`) change where it listens;
 without `--token-file` the token comes from `CAIRN_MCP_TOKEN`. Over HTTP the server's working

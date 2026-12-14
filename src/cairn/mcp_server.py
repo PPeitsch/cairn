@@ -490,8 +490,9 @@ def load_token(token_file: Path | None = None) -> str:
 
 
 class BearerAuth:
-    """ASGI middleware: an HTTP request without `Authorization: Bearer <token>` gets a 401 and
-    never reaches the MCP app. Lifespan events pass through."""
+    """ASGI middleware: a request without `Authorization: Bearer <token>` never reaches the MCP
+    app. Over HTTP it gets a 401; a WebSocket handshake is closed (the client sees a 403).
+    Only lifespan events pass through unchecked."""
 
     def __init__(self, app, token: str):
         self.app = app
@@ -506,13 +507,17 @@ class BearerAuth:
         return scheme.lower() == b"bearer" and hmac.compare_digest(credential.strip(), self._token)
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and not self._allowed(scope.get("headers", [])):
-            await send({"type": "http.response.start", "status": 401,
-                        "headers": [(b"www-authenticate", b'Bearer realm="cairn"'),
-                                    (b"content-type", b"text/plain; charset=utf-8")]})
-            await send({"type": "http.response.body", "body": b"unauthorized\n"})
+        if scope["type"] == "lifespan" or self._allowed(scope.get("headers", [])):
+            await self.app(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+        if scope["type"] == "websocket":
+            # closing before accepting rejects the handshake
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await send({"type": "http.response.start", "status": 401,
+                    "headers": [(b"www-authenticate", b'Bearer realm="cairn"'),
+                                (b"content-type", b"text/plain; charset=utf-8")]})
+        await send({"type": "http.response.body", "body": b"unauthorized\n"})
 
 
 def http_app(token: str, path: str = "/mcp", allowed_hosts: list[str] | None = None):

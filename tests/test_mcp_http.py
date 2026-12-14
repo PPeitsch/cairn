@@ -2,6 +2,7 @@
 
 import pytest
 from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from cairn import mcp_server
 from cairn.store import CairnError
@@ -53,6 +54,12 @@ def test_initialize_and_call(client, env):
     assert r.status_code == 200, r.text
     text = r.json()["result"]["content"][0]["text"]
     assert "Created: 2026-03-10_demo_remote" in text and "repo: demo" in text
+
+
+def test_websocket_without_token_rejected(client):
+    with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect("/mcp"):
+        pass
+    assert e.value.code == 1008
 
 
 def test_scheme_is_case_insensitive(client):
