@@ -537,7 +537,15 @@ def cmd_serve(args) -> int:
 def cmd_mcp(args) -> int:
     config.load()       # without `init`, say so here and not on the first tool call
     from cairn import mcp_server  # only this command loads `mcp`
-    mcp_server.run()
+    if not args.http:
+        if args.token_file or args.allowed_host:
+            raise CairnError("--token-file and --allowed-host only go with --http")
+        mcp_server.run()
+        return 0
+    if not args.path.startswith("/"):
+        raise CairnError(f"--path has to start with /: {args.path}")
+    token = mcp_server.load_token(Path(args.token_file).expanduser() if args.token_file else None)
+    mcp_server.run_http(token, args.host, args.port, args.path, args.allowed_host)
     return 0
 
 
@@ -829,7 +837,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--open", action="store_true", help="open it in the browser")
     p.set_defaults(func=cmd_serve)
 
-    p = sub.add_parser("mcp", help="stdio MCP server (the agent launches it, it is not run by hand)")
+    p = sub.add_parser("mcp", help="MCP server: stdio (the agent launches it) or, with --http, "
+                       "Streamable HTTP for agents on other machines")
+    p.add_argument("--http", action="store_true",
+                   help="serve over Streamable HTTP, with a bearer token, behind an HTTPS proxy")
+    p.add_argument("--host", default="127.0.0.1", help="with --http: address to listen on "
+                   "(default: 127.0.0.1, for a reverse proxy on the same machine)")
+    p.add_argument("--port", type=int, default=8738, help="with --http: default 8738")
+    p.add_argument("--path", default="/mcp", help="with --http: the endpoint's path (default: /mcp)")
+    p.add_argument("--token-file", help="with --http: file with the bearer token "
+                   "(default: the CAIRN_MCP_TOKEN environment variable)")
+    p.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
+                   help="with --http: a Host header to accept, e.g. the proxy's public name "
+                   "(repeatable; without it the Host is not checked)")
     p.set_defaults(func=cmd_mcp)
 
     p = sub.add_parser("integrate", help="registers cairn's MCP and hooks in an agent "

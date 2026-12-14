@@ -1,4 +1,8 @@
-"""Stdio MCP server: cairn's operations as tools, against the node's local database.
+"""MCP server: cairn's operations as tools, against the node's local database.
+
+It runs over stdio (the agent launches it as a local process) or, with `cairn mcp --http`, over
+Streamable HTTP for agents on other machines: every HTTP request needs
+`Authorization: Bearer <token>`, and TLS is left to a reverse proxy in front of it.
 
 Each tool opens the store, calls the same operations layer as the CLI (`docs`, `edit`,
 `history`) and returns text for the model. Expected errors (`CairnError`, config) come back as a
@@ -12,12 +16,14 @@ The tool docstrings are the descriptions the model reads, so they are user-facin
 from __future__ import annotations
 
 import functools
+import hmac
 import os
 from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 from cairn import __version__, config, docs, edit, history, reading, tree
@@ -80,6 +86,14 @@ Handoffs (notes for the next conversation)
   to the plan (plan=...), it does not copy it, and it asks for nothing destructive.
 - If there is a pending handoff at startup, tell the user and ask whether to take it: do not
   take it or follow it on your own. Taking it (cairn_handoff_take) returns it and archives it.
+"""
+
+REMOTE_INSTRUCTIONS = """
+
+Remote server
+- This server runs on another machine, not in your working copy, so it cannot tell which repo
+  the conversation is about. Pass `repo=` (the repo's folder name under the projects root, or
+  `cross-repo`) to cairn_new, cairn_handoff_new, cairn_handoff_list and cairn_handoff_take.
 """
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -434,8 +448,10 @@ def instructions() -> str:
         raise CairnError(f"[mcp] instructions: could not read {path}: {e}") from None
 
 
-def build_server() -> MCPServer:
-    server = MCPServer("cairn", instructions=instructions(), version=__version__)
+def build_server(remote: bool = False) -> MCPServer:
+    """`remote`: served over HTTP, where the server's directory says nothing about the repo."""
+    text = instructions() + (REMOTE_INSTRUCTIONS if remote else "")
+    server = MCPServer("cairn", instructions=text, version=__version__)
     for fn, hints in TOOLS:
         server.add_tool(_tool_errors(fn), annotations=hints, structured_output=False)
     return server
@@ -443,3 +459,79 @@ def build_server() -> MCPServer:
 
 def run() -> None:
     build_server().run("stdio")
+
+
+# ──────────────────────────────────────────────────────────────── http
+
+TOKEN_ENV = "CAIRN_MCP_TOKEN"
+MIN_TOKEN_LENGTH = 32
+LOCAL_HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+
+
+def load_token(token_file: Path | None = None) -> str:
+    """The bearer token for the HTTP transport: the content of `token_file`, or else the
+    `CAIRN_MCP_TOKEN` environment variable. There is no HTTP server without one."""
+    if token_file is not None:
+        try:
+            token = token_file.read_text(encoding="utf-8").strip()
+        except OSError as e:
+            raise CairnError(f"--token-file: could not read {token_file}: {e}") from None
+        where = str(token_file)
+    else:
+        token = os.environ.get(TOKEN_ENV, "").strip()
+        where = TOKEN_ENV
+    if not token:
+        raise CairnError(f"the HTTP transport needs a token: --token-file <file> or {TOKEN_ENV}")
+    if len(token) < MIN_TOKEN_LENGTH:
+        raise CairnError(f"the token in {where} is too short: at least {MIN_TOKEN_LENGTH} characters")
+    if any(c.isspace() for c in token):
+        raise CairnError(f"the token in {where} has spaces in it")
+    return token
+
+
+class BearerAuth:
+    """ASGI middleware: an HTTP request without `Authorization: Bearer <token>` gets a 401 and
+    never reaches the MCP app. Lifespan events pass through."""
+
+    def __init__(self, app, token: str):
+        self.app = app
+        self._token = token.encode()
+
+    def _allowed(self, headers) -> bool:
+        value = b""
+        for name, v in headers:
+            if name == b"authorization":
+                value = v
+        scheme, _, credential = value.partition(b" ")
+        return scheme.lower() == b"bearer" and hmac.compare_digest(credential.strip(), self._token)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and not self._allowed(scope.get("headers", [])):
+            await send({"type": "http.response.start", "status": 401,
+                        "headers": [(b"www-authenticate", b'Bearer realm="cairn"'),
+                                    (b"content-type", b"text/plain; charset=utf-8")]})
+            await send({"type": "http.response.body", "body": b"unauthorized\n"})
+            return
+        await self.app(scope, receive, send)
+
+
+def http_app(token: str, path: str = "/mcp", allowed_hosts: list[str] | None = None):
+    """The Streamable HTTP app behind the token check. Stateless, with JSON responses: every
+    tool call is a request and its answer. `allowed_hosts`: the `Host` values accepted (the
+    public name the reverse proxy forwards); without them the `Host` header is not checked and
+    the token is the only gate."""
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=bool(allowed_hosts),
+        allowed_hosts=[*LOCAL_HOSTS, *(allowed_hosts or [])],
+        allowed_origins=[],
+    )
+    app = build_server(remote=True).streamable_http_app(
+        streamable_http_path=path, stateless_http=True, json_response=True,
+        transport_security=security)
+    return BearerAuth(app, token)
+
+
+def run_http(token: str, host: str = "127.0.0.1", port: int = 8738, path: str = "/mcp",
+             allowed_hosts: list[str] | None = None) -> None:
+    import uvicorn
+    uvicorn.run(http_app(token, path, allowed_hosts), host=host, port=port, log_level="info")
