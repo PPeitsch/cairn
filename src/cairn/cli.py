@@ -389,17 +389,21 @@ def cmd_append(args) -> int:
 
 
 def cmd_usage(args) -> int:
-    s = usage.summarize(usage.find_transcript(args.session))
-    if args.json:
-        print(json.dumps(s, ensure_ascii=False, indent=2))
-        return 0
+    path = usage.find_transcript(args.session)
     cfg = config.load()
-    ln = usage.line(s, cfg.usage_format, args.note or "")
+    whole = usage.summarize(path)
+    since = "" if args.from_start else usage.previous(cfg.data_dir, whole["session"])
+    s = usage.summarize(path, since) if since else whole
+    if args.json:
+        print(json.dumps({**s, "session_tokens": whole["tokens"]}, ensure_ascii=False, indent=2))
+        return 0
+    ln = usage.line(s, cfg.usage_format, args.note or "", whole["tokens"])
     if not args.doc:
         print(ln)
         return 0
     with _open() as store:
         name = _append(store, args.doc, store.config.usage_section, ln)
+    usage.remember(cfg.data_dir, whole["session"], whole["last"])
     print(f"{name}: {ln}")
     return 0
 
@@ -799,6 +803,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", help="append the line to this doc's [usage] section")
     p.add_argument("--note", help="what the session was about, at the end of the line")
     p.add_argument("--json", action="store_true", help="the whole summary, as JSON")
+    p.add_argument("--from-start", action="store_true", help="count the whole session, not only "
+                   "what it spent since its previous line")
     p.set_defaults(func=cmd_usage)
 
     p = sub.add_parser("show", help="shows a doc as a file; `doc@rev` shows a revision")
