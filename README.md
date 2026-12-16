@@ -221,9 +221,10 @@ cairn delete <doc> [reason]                 # out of every listing, its name fre
 cairn restore [<doc>]                       # brings a deleted doc back; with no doc, lists them
 cairn append <doc> [--section S] --text T | --stdin   # at the end of a section, created if missing
 
-cairn usage [--session <id|.jsonl>] [--doc <doc>] [--note N] [--json]
+cairn usage [--session <id|.jsonl>] [--doc <doc>] [--note N] [--json] [--from-start]
                                             # what a Claude Code session spent: tokens, peak context,
-                                            # turns, models, subagents; --doc: one line in its usage section
+                                            # turns, models, subagents; --doc: one line in its usage section.
+                                            # Counts since the session's previous line ({total}: all of it)
 
 cairn list [wip|done|ref|all] [--by-repo]   # by repo: with counts and date of the last change
 cairn search <regex> [scope]                # or --fts <query> by relevance

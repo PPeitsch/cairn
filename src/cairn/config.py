@@ -20,7 +20,9 @@
                      what cairn_search returns with a regex
     [usage]          section (default "Usage": the section `cairn usage --doc` and `cairn append`
                      write to), format (the line for a session; placeholders {date}, {session},
-                     {tokens}, {output}, {peak}, {turns}, {models}, {subagents}, {note})
+                     {tokens}, {output}, {total}, {peak}, {turns}, {models}, {subagents}, {note};
+                     {tokens} and the rest count since the session's previous line, {total}
+                     the whole session)
     [claude_code]    mcp_name (default "cairn"), start_timeout (default 30), end_timeout (10)
     [sync]           auto = "true" | "false"   (background sync and sync in the hooks; default
                      true), timeout (seconds per remote, default 60), hook_timeout (the pull in
