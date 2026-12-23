@@ -57,6 +57,14 @@ Types and structure (cairn_new creates the skeleton; fill it in with cairn_edit)
   links the two docs. If a reference is a survey with findings (a review), mark the state of
   each one (OK / partial / pending) and, when re-checking it, against which commit or version.
 
+Choosing what to do next
+- An open bug, infra or plan doc carries its cost at the top of Pending, dated:
+  `Estimate (<date>): 1 to 2 sessions, 8 to 15 M tokens`. It covers what is left, not what was
+  spent. Write it when the pending items are known and correct it when they change.
+- Tick each item when it is done, also in the other docs that list it: "what is pending?" is
+  answered with cairn_next, which shows what the docs say.
+- The priority is not written in the doc: it is decided when choosing.
+
 Searching and reading without spending context
 - For a question about a topic ("what do we have on X?"): cairn_search with fts=true, which
   sorts by relevance and shows the snippet that matches. The regex is for exact names or
@@ -93,7 +101,8 @@ REMOTE_INSTRUCTIONS = """
 Remote server
 - This server runs on another machine, not in your working copy, so it cannot tell which repo
   the conversation is about. Pass `repo=` (the repo's folder name under the projects root, or
-  `cross-repo`) to cairn_new, cairn_handoff_new, cairn_handoff_list and cairn_handoff_take.
+  `cross-repo`) to cairn_new, cairn_next, cairn_handoff_new, cairn_handoff_list and
+  cairn_handoff_take.
 """
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -160,6 +169,18 @@ def cairn_list(scope: Scope = "wip", by_repo: bool = True) -> str:
         stale = store.config.handoff_stale_days
         out += ["", "pending handoffs:", *(f"  {docs.handoff_line(d, stale)}" for d in handoffs)]
     return "\n".join(out).lstrip("\n")
+
+
+def cairn_next(repo: str | None = None, all_repos: bool = False, items: int = 5) -> str:
+    """What is open and what is left in each doc, to choose what to work on next: status, last
+    change, estimate and unchecked items (up to `items` per doc; 0: all) of the open docs of the
+    conversation's repo (or `repo`, or `all_repos=true`), plus its pending handoffs. Use it
+    instead of reading the docs one by one. It does not rank: propose an order from this and
+    from what the user says they want now, and store it nowhere. An open doc is not
+    necessarily being worked on, nor free: check for other sessions or worktrees on it."""
+    with _open() as store:
+        r = "" if all_repos else _cwd_repo(store, repo)
+        return "\n".join(docs.next_up(store, r, items))
 
 
 def cairn_search(pattern: str, scope: Scope = "all", fts: bool = False) -> str:
@@ -425,7 +446,8 @@ def cairn_handoff_drop(note: str, reason: str | None = None) -> str:
 
 
 TOOLS = [
-    (cairn_list, READ), (cairn_search, READ), (cairn_show, READ), (cairn_weekly, READ),
+    (cairn_list, READ), (cairn_next, READ), (cairn_search, READ), (cairn_show, READ),
+    (cairn_weekly, READ),
     (cairn_check, READ), (cairn_log, READ), (cairn_diff, READ), (cairn_handoff_list, READ),
     (cairn_new, WRITE), (cairn_edit, WRITE), (cairn_close, WRITE), (cairn_reopen, WRITE),
     (cairn_promote, WRITE), (cairn_link, WRITE), (cairn_handoff_new, WRITE), (cairn_handoff_take, WRITE),

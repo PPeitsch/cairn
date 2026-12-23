@@ -55,6 +55,9 @@ DIAG = """
 
 ## Pending / to monitor
 
+<!-- First line, once the items are known: `Estimate (<date>): <sessions>, <tokens>`, for what is
+     left. `cairn next` shows it. -->
+
 - [ ]
 
 ---
@@ -100,6 +103,9 @@ PLAN = """
 ---
 
 ## Pending / checklist
+
+<!-- First line, once the items are known: `Estimate (<date>): <sessions>, <tokens>`, for what is
+     left. `cairn next` shows it. -->
 
 - [ ]
 """

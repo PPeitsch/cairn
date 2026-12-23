@@ -11,6 +11,19 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+### Added
+
+- `cairn next` (and the `cairn_next` tool): the open docs of a repo with their status, last change,
+  estimate and unchecked items, plus the pending handoffs, to choose what to work on without
+  opening each doc. It stores no priority and proposes no order.
+- An `Estimate (<date>): ...` line (`Estimado` too) in a doc's Pending section: what finishing it
+  is expected to cost. The built-in templates and MCP instructions ask for it; no doc needs it.
+
+### Upgrading
+
+- Nodes with their own templates or MCP instructions (`[docs] templates`, `[mcp] instructions`)
+  have to add the estimate to them; `cairn defaults <folder>` exports the new ones.
+
 ## [0.9.0] - 2026-12-15
 
 ### Changed
