@@ -65,6 +65,7 @@ cairn handoff new api finish_migration --plan 2026-10-19_api_db_migration
 #   next conversation in ~/projects/api: "there is a pending handoff, take it?"
 
 cairn list --by-repo                        # the open work, grouped by repo
+cairn next                                  # what is left in each open doc and what it would cost
 cairn search --fts "connection pool"        # by relevance, with the matching snippet
 cairn show api_auth_flow --section Context  # read a part of a long doc
 cairn weekly                                # what got closed in the last 7 days
@@ -227,6 +228,7 @@ cairn usage [--session <id|.jsonl>] [--doc <doc>] [--note N] [--json] [--from-st
                                             # Counts since the session's previous line ({total}: all of it)
 
 cairn list [wip|done|ref|all] [--by-repo]   # by repo: with counts and date of the last change
+cairn next [--repo R | --all] [--items N]   # open docs with their estimate and unchecked items
 cairn search <regex> [scope]                # or --fts <query> by relevance
 cairn weekly [days] [summary|full]
 cairn check                                 # log, projection and docs in order (exits 1 if not)
@@ -361,7 +363,7 @@ entries to `settings.json` (it does not touch the other hooks). It is idempotent
 
 `cairn mcp` is the stdio server the agent launches: it exposes the docs' lifecycle
 (`cairn_new`, `cairn_edit`, `cairn_close`, `cairn_reopen`, `cairn_promote`, `cairn_link`), the
-queries (`cairn_list`, `cairn_search`, `cairn_show`, `cairn_weekly`, `cairn_check`, `cairn_log`,
+queries (`cairn_list`, `cairn_next`, `cairn_search`, `cairn_show`, `cairn_weekly`, `cairn_check`, `cairn_log`,
 `cairn_diff`) and the handoffs (`cairn_handoff_new|list|take|drop`). Its instructions carry the
 conventions for when and how to document.
 

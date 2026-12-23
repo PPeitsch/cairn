@@ -145,3 +145,17 @@ PEND_RE = re.compile(r"^\s*[-*]\s*\[\s\]\s*\S", re.M)   # `- [ ] something` (not
 def pending_items(body: str) -> list[tuple[int, str]]:
     """The unchecked `- [ ]` items, with their line number in the body."""
     return [(i + 1, line.strip()) for i, line in enumerate(body.splitlines()) if PEND_RE.match(line)]
+
+
+# `Estimate (2026-03-10): 1 to 2 sessions, 8 to 15 M tokens`; the date is optional
+_ESTIMATE = re.compile(r"^(?:[-*]\s+)?\**(?:Estimate|Estimado)\s*(?:\(([^)]*)\))?\s*:\**\s*(\S.*)$", re.I)
+
+
+def estimate(body: str) -> str:
+    """What finishing the doc is expected to cost, as its `Estimate` line in the Pending section
+    says it, with the date it was made: `1 session (2026-03-10)`. "" if it has none."""
+    for heading in ("Pending", "Pendientes"):
+        for line in section_text(body, heading).splitlines():
+            if m := _ESTIMATE.match(line.strip()):
+                return m[2].strip() + (f" ({m[1].strip()})" if m[1] and m[1].strip() else "")
+    return ""

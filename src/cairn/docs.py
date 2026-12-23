@@ -21,6 +21,8 @@ from cairn import clock, templates, vocab
 from cairn.markdown import (
     COMMENT,
     dump_front_matter,
+    estimate,
+    first_sentences,
     fmt_date,
     is_placeholder,
     pending_items,
@@ -729,6 +731,36 @@ def grouped_by_repo(docs_: list[Doc]) -> list[str]:
     for repo, ds in groups.items():
         out += ["", f"{repo} ({len(ds)})"]
         out += [f"  {d.name}  [{d.type} · {status_label(d)} · {modified_label(d)}]" for d in ds]
+    return out
+
+
+def _clip(text: str, width: int = 160) -> str:
+    return text if len(text) <= width else text[:width - 3].rstrip() + "..."
+
+
+def next_up(store: Store, repo: str = "", items: int = 5) -> list[str]:
+    """What choosing the next piece of work needs, without opening the docs: each open doc of
+    `repo` ("" is all of them) with its status, last change, estimate and unchecked items (up to
+    `items`; 0 shows them all). It stores nothing and ranks nothing: the order is the listing's,
+    because the priority belongs to the moment of choosing and not to the doc."""
+    work = [d for d in all_docs(store, ("wip",))
+            if d.type != "handoff" and (not repo or repo_label(d) == repo)]
+    out = [f"{len(work)} open doc(s) in {repo or 'all repos'}, from the most recently modified to "
+           "the oldest (not by priority)"]
+    for d in work:
+        where = "" if repo else f"{repo_label(d)} · "
+        out += ["", f"{d.name}  [{where}{d.type} · {d.status or 'open'} · {modified_label(d)}]",
+                f"  estimate: {estimate(d.body) or 'none'}"]
+        pend = [text for _, text in pending_items(d.body)]
+        shown = pend[:items] if items > 0 else pend
+        out += [f"  {_clip(text)}" for text in shown]
+        if len(pend) > len(shown):
+            out.append(f"  ... and {len(pend) - len(shown)} more")
+        if not pend:
+            out.append(f"  no unchecked items; {_clip(first_sentences(d.tldr, 1)) or 'no TL;DR'}")
+    if notes := pending_handoffs(store, repo):
+        out += ["", "pending handoffs:",
+                *(f"  {handoff_line(d, store.config.handoff_stale_days)}" for d in notes)]
     return out
 
 

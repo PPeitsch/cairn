@@ -186,6 +186,13 @@ def cmd_list(args) -> int:
     return 0
 
 
+def cmd_next(args) -> int:
+    with _open() as store:
+        repo = "" if args.all else args.repo or _cwd_repo(store)
+        print("\n".join(docs.next_up(store, repo, args.items)))
+    return 0
+
+
 def _summary(doc: docs.Doc) -> str:
     r = first_sentences(doc.tldr, 1)
     return r[:197] + "..." if len(r) > 200 else r
@@ -764,6 +771,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--by-repo", action="store_true",
                    help="grouped by repo, with how many there are and when each one changed")
     p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("next", help="the open docs with their estimate and unchecked items, to choose from")
+    p.add_argument("--repo", help="the repo (default: the PWD's; all of them from the projects root)")
+    p.add_argument("--all", action="store_true", help="all the repos")
+    p.add_argument("--items", type=int, default=5, help="unchecked items per doc (default 5; 0: all)")
+    p.set_defaults(func=cmd_next)
 
     p = sub.add_parser("search", help="searches all docs (regex, case-insensitive)")
     p.add_argument("pattern")

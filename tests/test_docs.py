@@ -7,7 +7,7 @@ import pytest
 
 from cairn import docs, edit
 from cairn.cli import main
-from cairn.markdown import parse_front_matter
+from cairn.markdown import estimate, parse_front_matter
 from cairn.store import CairnError
 
 HOY = "2026-03-10"
@@ -498,3 +498,45 @@ def test_find_by_id_and_ambiguous(store, repo, capsys):
     assert docs.find(store, f"../_wip/{HOY}_a_b.md").id == doc.id
     with pytest.raises(CairnError, match="Not found"):
         docs.find(store, "nada")
+
+
+# ──────────────────────────────────────────────────────────────── next
+
+@pytest.mark.parametrize("line, expected", [
+    ("Estimate (2026-03-09): 1 session, 5 M tokens", "1 session, 5 M tokens (2026-03-09)"),
+    ("Estimado (09/03): 1 a 2 sesiones", "1 a 2 sesiones (09/03)"),
+    ("**Estimate:** 1 session", "1 session"),
+    ("- Estimate: 1 session", "1 session"),
+    ("Estimates are hard: skip", ""),
+    ("<!-- Estimate (<date>): <sessions> -->", ""),
+])
+def test_estimate_line(line, expected):
+    assert estimate(f"# T\n\n## Pendientes\n\n{line}\n\n- [ ] x\n") == expected
+    assert estimate(f"# T\n\n## Context\n\n{line}\n\n## Pending\n\n- [ ] x\n") == ""
+
+
+def test_next_shows_what_is_left(store, repo, capsys, monkeypatch):
+    run(capsys, "new", "a", "uno", "plan")
+    items = "\n".join(f"- [ ] paso {i}" for i in range(1, 8))
+    fill(store, f"{HOY}_a_uno", "- [ ]\n", f"Estimate ({HOY}): 1 session\n\n- [x] listo\n{items}\n")
+    run(capsys, "new", "a", "dos")
+    run(capsys, "edit", f"{HOY}_a_dos", "--set", "status=proposed")
+    run(capsys, "new", "b", "ajeno", "--repo", "otro")
+    run(capsys, "new", "b", "cerrado")
+    run(capsys, "close", f"{HOY}_b_cerrado")
+    run(capsys, "handoff", "new", "a", "seguir")
+
+    out = run(capsys, "next").out
+    assert out.startswith("2 open doc(s) in repo")
+    assert f"{HOY}_a_uno  [plan · in_progress · modified {HOY}, today]\n  estimate: 1 session ({HOY})" in out
+    assert "paso 5" in out and "paso 6" not in out and "... and 2 more" in out and "listo" not in out
+    assert "infra · proposed" in out and "estimate: none\n  no unchecked items; no TL;DR" in out
+    assert "ajeno" not in out and "cerrado" not in out
+    assert out.count("HANDOFF_seguir") == 1 and "pending handoffs:" in out
+
+    assert "paso 7" in run(capsys, "next", "--items", "0").out
+    assert "1 open doc(s) in otro" in run(capsys, "next", "--repo", "otro").out
+    todo = run(capsys, "next", "--all").out
+    assert todo.startswith("3 open doc(s) in all repos") and "[otro · infra" in todo
+    monkeypatch.chdir(repo.parent)
+    assert run(capsys, "next").out == todo
