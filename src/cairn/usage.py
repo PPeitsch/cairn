@@ -9,6 +9,11 @@ block) with the same `message.id`, so the last line of each id is the one that c
     peak       the largest single request of the main conversation (input + cache), that is,
                how full its context window got
     turns      API requests of the main conversation
+
+A session can be written down more than once (`cairn usage --doc`, at the end of each block of
+work). Each line counts what was spent since the previous line of that session, in any doc, so the
+lines of a session add up to its total; `{total}` gives the whole session. Where the previous line
+ended is kept on the node (the transcripts are local too): `<data dir>/usage/<session>.json`.
 """
 
 from __future__ import annotations
@@ -21,8 +26,8 @@ from pathlib import Path
 from cairn import clock
 from cairn.store import CairnError
 
-DEFAULT_FORMAT = ("- {date} · session {session} · {tokens} tokens ({output} output) · "
-                  "peak context {peak} · {turns} turns · {models}{subagents}{note}")
+DEFAULT_FORMAT = ("- {date} · session {session} · {tokens} tokens ({output} output; {total} in the "
+                  "session) · peak context {peak} · {turns} turns · {models}{subagents}{note}")
 
 
 def claude_dir() -> Path:
@@ -80,13 +85,16 @@ def _add(total: dict, u: dict) -> int:
     return inp + cw + cr
 
 
-def summarize(path: Path) -> dict:
+def summarize(path: Path, since: str = "") -> dict:
+    """What the session spent; with `since` (an ISO timestamp), only the replies after it."""
     zero = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0}
     main, sub = dict(zero), dict(zero)
     peak = turns = 0
     models: dict[str, int] = {}
     first = last = ""
     for d in _replies(path):
+        if since and (d.get("timestamp") or "") <= since:
+            continue
         m = d["message"]
         side = bool(d.get("isSidechain"))
         size = _add(sub if side else main, m["usage"])
@@ -101,11 +109,13 @@ def summarize(path: Path) -> dict:
     agents = sorted((path.parent / path.stem / "subagents").glob("*.jsonl"))
     for a in agents:
         for d in _replies(a):
+            if since and (d.get("timestamp") or "") <= since:
+                continue
             _add(sub, d["message"]["usage"])
             if d["message"].get("model"):
                 models[d["message"]["model"]] = models.get(d["message"]["model"], 0) + 1
     return {
-        "session": path.stem, "transcript": str(path), "first": first, "last": last,
+        "session": path.stem, "transcript": str(path), "since": since, "first": first, "last": last,
         "main": main, "subagents": sub, "subagent_files": len(agents),
         "tokens": sum(main.values()) + sum(sub.values()),
         "output": main["output"] + sub["output"],
@@ -122,11 +132,35 @@ def human(n: int) -> str:
     return str(n)
 
 
-def line(s: dict, fmt: str = "", note: str = "") -> str:
+def _state(data_dir: Path, session: str) -> Path:
+    return data_dir / "usage" / f"{session}.json"
+
+
+def previous(data_dir: Path, session: str) -> str:
+    """Where the previous line of this session ended (the timestamp of its last reply), or ""."""
+    try:
+        return str(json.loads(_state(data_dir, session).read_text(encoding="utf-8")).get("last") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def remember(data_dir: Path, session: str, last: str) -> None:
+    if not last:
+        return
+    p = _state(data_dir, session)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"last": last}) + "\n", encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def line(s: dict, fmt: str = "", note: str = "", total: int | None = None) -> str:
+    """`total`: the whole session, when `s` is only a part of it (default: `s` itself)."""
     date = (s["last"] or clock.today())[:10]
     sub = sum(s["subagents"].values())
     return (fmt or DEFAULT_FORMAT).format(
         date=date, session=s["session"][:8], tokens=human(s["tokens"]), output=human(s["output"]),
+        total=human(s["tokens"] if total is None else total),
         peak=human(s["peak_context"]), turns=s["turns"],
         models=", ".join(m.removeprefix("claude-") for m in s["models"]) or "-",
         subagents=f" · subagents {human(sub)}" if sub else "",

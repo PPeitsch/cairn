@@ -25,6 +25,42 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   The static token keeps working, and becomes optional. See
   [Signing in with OAuth](README.md#signing-in-with-oauth).
 
+## [0.10.0] - 2026-12-23
+
+### Added
+
+- `cairn next` (and the `cairn_next` tool): the open docs of a repo with their status, last change,
+  estimate and unchecked items, plus the pending handoffs, to choose what to work on without
+  opening each doc. It stores no priority and proposes no order.
+- An `Estimate (<date>): ...` line (`Estimado` too) in a doc's Pending section: what finishing it
+  is expected to cost. The built-in templates and MCP instructions ask for it; no doc needs it.
+
+### Upgrading
+
+- Nodes with their own templates or MCP instructions (`[docs] templates`, `[mcp] instructions`)
+  have to add the estimate to them; `cairn defaults <folder>` exports the new ones.
+
+## [0.9.0] - 2026-12-15
+
+### Changed
+
+- `cairn usage`: a session written down more than once no longer repeats what the previous line
+  already counted. Each line counts tokens, output, turns, peak context, models and subagents
+  since the previous line of that session, in any doc, so the lines of a session add up to its
+  total. The node keeps where the last line ended in `<data dir>/usage/<session>.json`; the first
+  line of a session counts it all, as before. `--from-start` counts the whole session again, and
+  `--json` adds `session_tokens` and `since`.
+
+### Added
+
+- `{total}` in the `[usage]` format: the tokens of the whole session. The default format shows it
+  (`3 k tokens (81 output; 5 k in the session)`).
+
+### Upgrading
+
+- A custom `[usage] format` keeps working, but its `{tokens}` now means "since the previous line".
+  Add `{total}` to it to also show the whole session.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added
@@ -161,7 +197,9 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/PPeitsch/cairn/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/PPeitsch/cairn/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/PPeitsch/cairn/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/PPeitsch/cairn/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/PPeitsch/cairn/compare/v0.6.1...v0.6.2

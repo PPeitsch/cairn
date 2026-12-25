@@ -70,6 +70,10 @@ def test_lifecycle(node):
                                            "new_text": "## TL;DR\n\nSe arregló.\n\n- [ ] confirmar"})
     assert "Se arregló." in ok("cairn_show", {"doc": "2026-03-10_demo_BUG_lento"})
 
+    left = ok("cairn_next")
+    assert left.startswith("1 open doc(s) in demo") and "- [ ] confirmar" in left
+    assert ok("cairn_next", {"repo": "otro"}).startswith("0 open doc(s) in otro")
+
     err, text = call("cairn_close", {"doc": "2026-03-10_demo_BUG_lento"})
     assert err and "unchecked pending item(s)" in text
     assert "Closed" in ok("cairn_close", {"doc": "2026-03-10_demo_BUG_lento", "force": True})
