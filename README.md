@@ -422,8 +422,8 @@ front of it. The node keeps syncing with the others as usual, so this is typical
      `authorization` header with the value `Bearer <token>` (Claude sends the value exactly as
      typed, so the `Bearer ` prefix goes in it). Request headers are in beta and only some
      accounts see them: if the dialog has no **Request headers** section, the Claude apps cannot
-     send the token and the connector will not connect. Do not remove the token to get around
-     it. Anthropic's servers make the requests, so the proxy has to be reachable from the
+     send the token: use [OAuth](#signing-in-with-oauth) instead. Do not remove the token to get
+     around it. Anthropic's servers make the requests, so the proxy has to be reachable from the
      internet, or at least from Anthropic's published IP ranges.
 
 With `--allowed-host`, a request that carries an `Origin` header is refused with a 403 (browsers
@@ -441,6 +441,52 @@ prefix of its id. There are no folders: whether a doc is open, closed or a refer
 its type and status, and links (`origin`, `references`, `plan`) are stored by id.
 It is shown as `_wip/<name>.md`, `_done/<name>.md` or `_ref/<name>.md` (open, closed,
 reference), and links between docs are rendered as relative paths from there.
+
+#### Signing in with OAuth
+
+Where the Claude apps have no **Request headers** in the connector dialog, the server can do
+OAuth instead: Claude finds the sign-in on its own, registers itself, and sends you to a login
+page on your server, where a passphrase and a code from an authenticator app approve it.
+
+1. The login, on the node that serves the MCP, from an interactive terminal:
+
+   ```bash
+   cairn mcp oauth setup --qr
+   ```
+
+   It asks for a passphrase twice (at least 16 characters; `--generate` makes one and prints it
+   once), creates a TOTP secret and shows it once, as an `otpauth://` URI and the bare key, and
+   with `--qr` as a QR code drawn by `qrencode` (installed separately; the URI goes to it on
+   stdin, never on a command line). Scan it with an authenticator app (any that does TOTP), then
+   type the code it shows: setup only saves the login once a code matches. The passphrase is
+   stored as a scrypt hash and the secret in `~/.config/cairn/mcp_oauth.json`, readable only by
+   you. The secret is never logged, so run setup in a terminal of your own, not through a tool
+   that records its output (CI, `script`, a shared tmux log), and do not paste it anywhere. Running
+   setup again replaces the login and signs every client out.
+
+2. The server: add `--oauth` and the public URL to `ExecStart` (its host has to be one of the
+   `--allowed-host` names). `--token-file` can stay, for Claude Code, or go:
+
+   ```ini
+   ExecStart=%h/.local/bin/cairn mcp --http --oauth --public-url https://cairn.example.com --allowed-host cairn.example.com --token-file %h/.config/cairn/mcp_token
+   ```
+
+   The proxy stays as it is: the OAuth endpoints (`/.well-known/...`, `/authorize`, `/token`,
+   `/register`, `/revoke`, `/login`) are served by the same process on the same name.
+
+3. The connector: in the Claude apps, a custom connector with `https://cairn.example.com/mcp` and
+   **OAuth** as its authentication, with no client ID or secret. Connecting opens the login
+   page, which names where the approval goes (only `claude.ai` is accepted); the passphrase and
+   the current code sign it in.
+
+Each code works once, and 10 wrong attempts in a row lock the login for 15 minutes, for
+everyone. A signed-in client gets an access token for an hour and a refresh token for 30 days,
+renewed each time it is used, so a connector that is used at least once a month stays signed in;
+a refresh token that is used twice ends that session (it was copied). Tokens are stored as
+hashes in `mcp_oauth.sqlite` under the data directory, which is not synced. `cairn mcp oauth
+sessions` lists the clients and their sessions, and `cairn mcp oauth revoke` signs them all out.
+With `--oauth`, every route refuses a `Host` other than the `--allowed-host` names, and the login
+form refuses a submission whose `Origin` is not the public URL.
 
 ### Files that are not docs
 

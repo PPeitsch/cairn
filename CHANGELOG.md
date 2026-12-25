@@ -11,6 +11,22 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
+### Added
+
+- `cairn mcp --http --oauth --public-url https://<name>`: OAuth 2.1 for the HTTP server, so a
+  custom connector in the Claude apps can connect with **OAuth** as its authentication and no
+  request headers. Claude registers itself (dynamic client registration, only Claude's own
+  callback is accepted) and you approve it on a login page with a passphrase and a TOTP code from
+  an authenticator app; each code works once, and 10 failures in a row lock the login for 15
+  minutes. Access tokens last an hour, refresh tokens 30 days and rotate on use (a reused one ends
+  the session), all stored hashed under the data directory. `cairn mcp oauth setup` sets the
+  passphrase and the TOTP secret (shown once, `--qr` draws it as a QR code with `qrencode`),
+  `cairn mcp oauth sessions` lists the signed-in clients and `cairn mcp oauth revoke` ends them all.
+  The static token keeps working, and becomes optional. See
+  [Signing in with OAuth](README.md#signing-in-with-oauth).
+
 ## [0.10.0] - 2026-12-23
 
 ### Added
@@ -183,7 +199,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/PPeitsch/cairn/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/PPeitsch/cairn/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/PPeitsch/cairn/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/PPeitsch/cairn/compare/v0.7.0...v0.8.0

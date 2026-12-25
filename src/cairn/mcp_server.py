@@ -2,13 +2,15 @@
 
 It runs over stdio (the agent launches it as a local process) or, with `cairn mcp --http`, over
 Streamable HTTP for agents on other machines: every HTTP request needs
-`Authorization: Bearer <token>`, and TLS is left to a reverse proxy in front of it.
+`Authorization: Bearer <token>`, and TLS is left to a reverse proxy in front of it. With
+`--oauth` the token can also come from cairn's own single-user OAuth server (`mcp_oauth`).
 
 Each tool opens the store, calls the same operations layer as the CLI (`docs`, `edit`,
 `history`) and returns text for the model. Expected errors (`CairnError`, config) come back as a
 tool error, with the message and no traceback.
 
-This is the only module that imports `mcp`: the other commands do not load it.
+This module and `mcp_oauth` are the only ones that import `mcp`: the other commands do not
+load it.
 
 The tool docstrings are the descriptions the model reads, so they are user-facing text.
 """
@@ -21,12 +23,14 @@ import os
 from pathlib import Path
 from typing import Literal
 
+from mcp.server.auth.provider import OAuthAuthorizationServerProvider
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from cairn import __version__, config, docs, edit, history, reading, tree
+from cairn import __version__, config, docs, edit, history, mcp_oauth, reading, tree
 from cairn.context import repo_of_path
 from cairn.store import CairnError, Store
 
@@ -470,10 +474,13 @@ def instructions() -> str:
         raise CairnError(f"[mcp] instructions: could not read {path}: {e}") from None
 
 
-def build_server(remote: bool = False) -> MCPServer:
-    """`remote`: served over HTTP, where the server's directory says nothing about the repo."""
+def build_server(remote: bool = False, auth: AuthSettings | None = None,
+                 provider: OAuthAuthorizationServerProvider | None = None) -> MCPServer:
+    """`remote`: served over HTTP, where the server's directory says nothing about the repo.
+    `auth` and `provider`: the OAuth server, with `--oauth`."""
     text = instructions() + (REMOTE_INSTRUCTIONS if remote else "")
-    server = MCPServer("cairn", instructions=text, version=__version__)
+    server = MCPServer("cairn", instructions=text, version=__version__, auth=auth,
+                       auth_server_provider=provider)
     for fn, hints in TOOLS:
         server.add_tool(_tool_errors(fn), annotations=hints, structured_output=False)
     return server
@@ -490,9 +497,10 @@ MIN_TOKEN_LENGTH = 32
 LOCAL_HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
 
 
-def load_token(token_file: Path | None = None) -> str:
+def load_token(token_file: Path | None = None, required: bool = True) -> str | None:
     """The bearer token for the HTTP transport: the content of `token_file`, or else the
-    `CAIRN_MCP_TOKEN` environment variable. There is no HTTP server without one."""
+    `CAIRN_MCP_TOKEN` environment variable. Without OAuth there is no HTTP server without one;
+    with OAuth (`required=False`) it is optional and None means there is none."""
     if token_file is not None:
         try:
             token = token_file.read_text(encoding="utf-8").strip()
@@ -503,6 +511,8 @@ def load_token(token_file: Path | None = None) -> str:
         token = os.environ.get(TOKEN_ENV, "").strip()
         where = TOKEN_ENV
     if not token:
+        if not required:
+            return None
         raise CairnError(f"the HTTP transport needs a token: --token-file <file> or {TOKEN_ENV}")
     if len(token) < MIN_TOKEN_LENGTH:
         raise CairnError(f"the token in {where} is too short: at least {MIN_TOKEN_LENGTH} characters")
@@ -542,23 +552,78 @@ class BearerAuth:
         await send({"type": "http.response.body", "body": b"unauthorized\n"})
 
 
-def http_app(token: str, path: str = "/mcp", allowed_hosts: list[str] | None = None):
+def _host_allowed(host: str, patterns: list[str]) -> bool:
+    for pattern in patterns:
+        if pattern.endswith(":*"):
+            if host.rpartition(":")[0] == pattern[:-2] and host.rpartition(":")[2].isdigit():
+                return True
+        elif host == pattern:
+            return True
+    return False
+
+
+class OAuthGate:
+    """ASGI middleware in front of the OAuth app: the SDK checks the token on the MCP path and
+    leaves the sign-in routes open, so this closes what is left. WebSockets are refused (cairn
+    has none), and with `allowed_hosts` every route, the sign-in ones too, refuses another
+    `Host` header."""
+
+    def __init__(self, app, allowed_hosts: list[str] | None):
+        self.app = app
+        self._hosts = [*LOCAL_HOSTS, *allowed_hosts] if allowed_hosts else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] == "http" and self._hosts is not None:
+            host = next((v.decode("latin-1") for k, v in scope.get("headers", []) if k == b"host"), "")
+            if not _host_allowed(host, self._hosts):
+                await send({"type": "http.response.start", "status": 421,
+                            "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+                await send({"type": "http.response.body", "body": b"invalid Host header\n"})
+                return
+        await self.app(scope, receive, send)
+
+
+def http_app(token: str | None, path: str = "/mcp", allowed_hosts: list[str] | None = None,
+             oauth: mcp_oauth.OAuthOptions | None = None):
     """The Streamable HTTP app behind the token check. Stateless, with JSON responses: every
     tool call is a request and its answer. `allowed_hosts`: the `Host` values accepted (the
     public name the reverse proxy forwards); without them the `Host` header is not checked and
-    the token is the only gate."""
+    the token is the only gate. `oauth`: also serve the single-user OAuth server, whose tokens
+    are accepted next to `token` (which is then optional)."""
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=bool(allowed_hosts),
         allowed_hosts=[*LOCAL_HOSTS, *(allowed_hosts or [])],
         allowed_origins=[],
     )
-    app = build_server(remote=True).streamable_http_app(
-        streamable_http_path=path, stateless_http=True, json_response=True,
-        transport_security=security)
-    return BearerAuth(app, token)
+    if oauth is None:
+        if not token:
+            raise CairnError("the HTTP transport needs a token")
+        app = build_server(remote=True).streamable_http_app(
+            streamable_http_path=path, stateless_http=True, json_response=True,
+            transport_security=security)
+        return BearerAuth(app, token)
+
+    issuer = mcp_oauth.check_public_url(oauth.public_url)
+    resource = issuer + path
+    auth = AuthSettings(
+        issuer_url=issuer, resource_server_url=resource, validate_token_resource=True,
+        required_scopes=[mcp_oauth.SCOPE],
+        client_registration_options=ClientRegistrationOptions(
+            enabled=True, valid_scopes=[mcp_oauth.SCOPE], default_scopes=[mcp_oauth.SCOPE]),
+        revocation_options=RevocationOptions(enabled=True),
+    )
+    provider = mcp_oauth.CairnOAuthProvider(oauth, resource, token)
+    server = build_server(remote=True, auth=auth, provider=provider)
+    server.custom_route("/login", methods=["GET", "POST"], include_in_schema=False)(provider.login)
+    app = server.streamable_http_app(streamable_http_path=path, stateless_http=True, json_response=True,
+                                     transport_security=security)
+    return OAuthGate(app, allowed_hosts)
 
 
-def run_http(token: str, host: str = "127.0.0.1", port: int = 8738, path: str = "/mcp",
-             allowed_hosts: list[str] | None = None) -> None:
+def run_http(token: str | None, host: str = "127.0.0.1", port: int = 8738, path: str = "/mcp",
+             allowed_hosts: list[str] | None = None, oauth: mcp_oauth.OAuthOptions | None = None) -> None:
     import uvicorn
-    uvicorn.run(http_app(token, path, allowed_hosts), host=host, port=port, log_level="info")
+    uvicorn.run(http_app(token, path, allowed_hosts, oauth), host=host, port=port, log_level="info")

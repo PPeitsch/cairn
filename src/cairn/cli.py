@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import sys
+import time
 from pathlib import Path
 
 from cairn import (
@@ -546,17 +547,112 @@ def cmd_serve(args) -> int:
 
 
 def cmd_mcp(args) -> int:
-    config.load()       # without `init`, say so here and not on the first tool call
+    cfg = config.load()  # without `init`, say so here and not on the first tool call
+    if args.mcp_cmd == "oauth":
+        return cmd_mcp_oauth(args, cfg)
     from cairn import mcp_server  # only this command loads `mcp`
     if not args.http:
-        if args.token_file or args.allowed_host:
-            raise CairnError("--token-file and --allowed-host only go with --http")
+        if args.token_file or args.allowed_host or args.oauth or args.public_url or args.redirect_uri:
+            raise CairnError("--token-file, --allowed-host, --oauth, --public-url and --redirect-uri "
+                             "only go with --http")
         mcp_server.run()
         return 0
     if not args.path.startswith("/"):
         raise CairnError(f"--path has to start with /: {args.path}")
-    token = mcp_server.load_token(Path(args.token_file).expanduser() if args.token_file else None)
-    mcp_server.run_http(token, args.host, args.port, args.path, args.allowed_host)
+    oauth = None
+    if args.oauth:
+        from urllib.parse import urlsplit
+
+        from cairn import mcp_oauth
+        if not args.public_url:
+            raise CairnError("--oauth needs --public-url, the address clients reach this server at "
+                             "(e.g. https://cairn.example.com)")
+        issuer = mcp_oauth.check_public_url(args.public_url)
+        public_host = urlsplit(issuer).netloc
+        if public_host not in args.allowed_host:
+            raise CairnError(f"--oauth needs --allowed-host {public_host}: the sign-in pages check "
+                             "the Host header too")
+        for uri in args.redirect_uri:
+            if urlsplit(uri).scheme != "https" or not urlsplit(uri).hostname:
+                raise CairnError(f"--redirect-uri has to be an https URL: {uri}")
+        if mcp_oauth.load_login() is None:
+            warn("the OAuth sign-in is not set up: run `cairn mcp oauth setup` before connecting "
+                 "a client")
+        oauth = mcp_oauth.OAuthOptions(
+            public_url=issuer, store_path=mcp_oauth.db_path(cfg), login_file=mcp_oauth.login_path(),
+            redirect_uris=tuple(args.redirect_uri) or (mcp_oauth.CLAUDE_CALLBACK,))
+    elif args.public_url or args.redirect_uri:
+        raise CairnError("--public-url and --redirect-uri only go with --oauth")
+    token = mcp_server.load_token(Path(args.token_file).expanduser() if args.token_file else None,
+                                  required=not args.oauth)
+    mcp_server.run_http(token, args.host, args.port, args.path, args.allowed_host, oauth)
+    return 0
+
+
+def cmd_mcp_oauth(args, cfg) -> int:
+    from cairn import mcp_oauth
+    store = mcp_oauth.OAuthStore(mcp_oauth.db_path(cfg))
+    if args.oauth_cmd == "setup":
+        return _oauth_setup(args, cfg, store)
+    if args.oauth_cmd == "sessions":
+        rows = store.sessions(time.time())
+        if not rows:
+            print("No registered OAuth clients.")
+        for r in rows:
+            name = r["name"] or "(no name)"
+            hosts = ", ".join(sorted({u.split("/")[2] for u in r["redirect_uris"] if "://" in u}))
+            print(f"{name}  [{hosts}]  registered {_stamp(r['created'])}, "
+                  f"last used {_stamp(r['last_used'])}, {r['sessions']} active session(s)  {r['client_id']}")
+        return 0
+    tokens, clients = store.revoke_all()
+    print(f"Revoked {tokens} session(s) and {clients} client(s): every OAuth client has to sign in "
+          "again. The --token-file token is not affected.")
+    return 0
+
+
+def _stamp(t: float) -> str:
+    from datetime import UTC, datetime
+    return datetime.fromtimestamp(t, UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _oauth_setup(args, cfg, store) -> int:
+    import getpass
+    import secrets
+    import subprocess
+
+    from cairn import mcp_oauth
+    if args.generate:
+        passphrase = secrets.token_urlsafe(24)
+        print("Passphrase (shown once; keep it in your password manager):")
+        print(f"  {passphrase}\n")
+    else:
+        passphrase = getpass.getpass("New passphrase (at least 16 characters): ")
+        if len(passphrase) < mcp_oauth.MIN_PASSPHRASE:
+            raise CairnError(f"the passphrase is too short: at least {mcp_oauth.MIN_PASSPHRASE} characters")
+        if getpass.getpass("Again: ") != passphrase:
+            raise CairnError("the two passphrases are different; nothing was changed")
+    secret = mcp_oauth.new_totp_secret()
+    uri = mcp_oauth.otpauth_uri(secret, args.label or cfg.node)
+    print("Add this to your authenticator app (shown once; it is not saved anywhere else):")
+    if args.qr:
+        try:
+            subprocess.run(["qrencode", "-t", "ansiutf8"], input=uri, text=True, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            warn("could not run qrencode; add the key by hand instead")
+    print(f"  {uri}")
+    print(f"  (or by hand: key {secret}, time-based, 6 digits, every 30 seconds)\n")
+    for _ in range(3):
+        step = mcp_oauth.totp_match(secret, input("Code the app shows now: "), time.time())
+        if step is not None:
+            break
+        warn("that code does not match; check the phone's clock and try again")
+    else:
+        raise CairnError("no code matched; nothing was changed")
+    mcp_oauth.save_login(passphrase, secret)
+    tokens, clients = store.revoke_all()
+    store.put(totp_last_step=step, failures=0, locked_until=0)
+    print(f"Saved in {mcp_oauth.login_path()} (mode 0600). Closed {tokens} OAuth session(s): clients "
+          "sign in again with the new passphrase and code.")
     return 0
 
 
@@ -869,6 +965,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
                    help="with --http: a Host header to accept, e.g. the proxy's public name "
                    "(repeatable; without it the Host is not checked)")
+    p.add_argument("--oauth", action="store_true",
+                   help="with --http: also sign clients in with OAuth (cairn's own single-user server, "
+                   "passphrase and TOTP code); the --token-file token keeps working and is optional")
+    p.add_argument("--public-url", metavar="URL",
+                   help="with --oauth: the address clients reach this server at, e.g. "
+                   "https://cairn.example.com (its host has to be an --allowed-host)")
+    p.add_argument("--redirect-uri", action="append", default=[], metavar="URL",
+                   help="with --oauth: a callback a client may register (repeatable; default: "
+                   "https://claude.ai/api/mcp/auth_callback, the Claude apps')")
+    ps = p.add_subparsers(dest="mcp_cmd", metavar="[oauth]")
+    po = ps.add_parser("oauth", help="the sign-in of `--http --oauth`: setup, sessions, revoke")
+    pos = po.add_subparsers(dest="oauth_cmd", metavar="<setup|sessions|revoke>", required=True)
+    x = pos.add_parser("setup", help="sets the passphrase and the TOTP key (shows the key once) and "
+                       "closes every OAuth session")
+    x.add_argument("--generate", action="store_true", help="generate the passphrase and show it once")
+    x.add_argument("--qr", action="store_true", help="also show the key as a QR code (needs qrencode)")
+    x.add_argument("--label", help="the account name in the authenticator app (default: the node)")
+    pos.add_parser("sessions", help="the registered OAuth clients and their active sessions")
+    pos.add_parser("revoke", help="closes every OAuth session and forgets every client")
     p.set_defaults(func=cmd_mcp)
 
     p = sub.add_parser("integrate", help="registers cairn's MCP and hooks in an agent "
