@@ -11,6 +11,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-25
+
 ### Added
 
 - `cairn mcp --http --oauth --public-url https://<name>`: OAuth 2.1 for the HTTP server, so a
@@ -197,7 +199,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/PPeitsch/cairn/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/PPeitsch/cairn/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/PPeitsch/cairn/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/PPeitsch/cairn/compare/v0.7.0...v0.8.0
