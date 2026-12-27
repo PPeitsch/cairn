@@ -351,6 +351,7 @@ class OAuthOptions:
     public_url: str
     store_path: Path
     login_file: Path
+    access: str = "every doc in this cairn: reading, writing and deleting"   # what the login page says
     redirect_uris: tuple[str, ...] = (CLAUDE_CALLBACK,)
     fail_delay: float = 1.0
     clock: Callable[[], float] = field(default=time.time)
@@ -515,7 +516,7 @@ class CairnOAuthProvider:
         pending = self._pending_for(request.query_params.get("request", ""))
         if pending is None:
             return _page(_EXPIRED, 400)
-        return _page(_form(request.query_params["request"], pending), 200)
+        return _page(_form(request.query_params["request"], pending, self.options.access), 200)
 
     def _pending_for(self, request_id: str) -> _Pending | None:
         pending = self._pending.get(request_id) if request_id else None
@@ -560,7 +561,8 @@ class CairnOAuthProvider:
                 else:
                     self.store.put(failures=failures)
                 await asyncio.sleep(self.options.fail_delay)
-                return _page(_form(request_id, pending, error="Wrong passphrase or code."), 401)
+                return _page(_form(request_id, pending, self.options.access,
+                                   error="Wrong passphrase or code."), 401)
 
             self.store.put(failures=0, totp_last_step=step)
             del self._pending[request_id]
@@ -571,12 +573,17 @@ class CairnOAuthProvider:
         return RedirectResponse(target, status_code=302, headers=_HEADERS)
 
 
+# Two things browsers do that decide these values:
+# - under `no-referrer` they send the form with `Origin: null`, which `_login_submit` refuses;
+#   `same-origin` keeps the real one and still tells other sites nothing;
+# - they apply `form-action` to where the answer to the form redirects too, and a sign-in always
+#   ends in the client's callback (and wherever that goes next), so it is left out.
 _HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
                                "frame-ancestors 'none'; base-uri 'none'",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
 
@@ -594,11 +601,10 @@ def _page(body: str, status: int) -> HTMLResponse:
     return HTMLResponse(doc, status_code=status, headers=_HEADERS)
 
 
-def _form(request_id: str, pending: _Pending, error: str | None = None) -> str:
+def _form(request_id: str, pending: _Pending, access: str, error: str | None = None) -> str:
     host = urlsplit(str(pending.params.redirect_uri)).hostname or "?"
     message = f"<p class=\"error\">{html.escape(error)}</p>" if error else ""
-    return (f"<p><strong>{html.escape(host)}</strong> is asking for access to every doc in this cairn: "
-            "reading, writing and deleting.</p>"
+    return (f"<p><strong>{html.escape(host)}</strong> is asking for access to {html.escape(access)}.</p>"
             f"{message}<form method=\"post\" action=\"/login\" autocomplete=\"off\">"
             f"<input type=\"hidden\" name=\"request\" value=\"{html.escape(request_id)}\">"
             "<label for=\"passphrase\">Passphrase</label>"

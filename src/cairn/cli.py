@@ -608,7 +608,8 @@ def cmd_mcp(args) -> int:
                  "a client")
         oauth = mcp_oauth.OAuthOptions(
             public_url=issuer, store_path=mcp_oauth.db_path(cfg), login_file=mcp_oauth.login_path(),
-            redirect_uris=tuple(args.redirect_uri) or (mcp_oauth.CLAUDE_CALLBACK,))
+            redirect_uris=tuple(args.redirect_uri) or (mcp_oauth.CLAUDE_CALLBACK,),
+            **({"access": limits.ACCESS} if lim else {}))
     elif args.public_url or args.redirect_uri:
         raise CairnError("--public-url and --redirect-uri only go with --oauth")
     token = mcp_server.load_token(Path(args.token_file).expanduser() if args.token_file else None,
