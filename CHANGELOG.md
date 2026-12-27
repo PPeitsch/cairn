@@ -11,6 +11,16 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-27
+
+### Fixed
+
+- The OAuth login page works in a browser. Its own `Referrer-Policy: no-referrer` made browsers send
+  the form with `Origin: null`, which the server refuses ("This form can only be sent from its own
+  page"), and its `form-action 'self'` kept them from following the redirect back to the client.
+- With `--limited`, the login page says what the client will be able to do, instead of "reading,
+  writing and deleting".
+
 ## [0.12.0] - 2026-12-27
 
 ### Added
@@ -216,7 +226,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/PPeitsch/cairn/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/PPeitsch/cairn/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/PPeitsch/cairn/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/PPeitsch/cairn/compare/v0.9.0...v0.10.0
