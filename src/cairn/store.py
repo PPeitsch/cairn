@@ -21,6 +21,7 @@ import fcntl
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from typing import Self
 
 from cairn import clock, keys
@@ -34,6 +35,25 @@ class CairnError(Exception):
     """An error meant for the user (shown without a traceback)."""
 
 
+@dataclass(frozen=True)
+class Hidden:
+    """What a limited reader does not see (`limits`): the docs of some repos, with the handoffs
+    for them, and those whose name matches a pattern (`*vps_*`)."""
+    repos: frozenset[str] = frozenset()
+    names: tuple[str, ...] = ()
+
+    def __bool__(self) -> bool:
+        return bool(self.repos or self.names)
+
+    def matches(self, name: str, meta: dict) -> bool:
+        if any(fnmatchcase(name, p) for p in self.names):
+            return True
+        to = (meta.get("to") or []) if meta.get("type") == "handoff" else []
+        # without `repo:` a doc is cross-repo (`docs.repo_label`)
+        return not self.repos.isdisjoint([str(meta.get("repo") or "cross-repo"),
+                                          *([to] if isinstance(to, str) else map(str, to))])
+
+
 @dataclass
 class Writer:
     store: Store
@@ -41,6 +61,8 @@ class Writer:
     heads: dict[str, str] = field(default_factory=dict)
 
     def emit(self, op: str, doc_id: str, payload: dict) -> Event:
+        if op in CREATE_OPS and self.store.hidden.matches(payload["name"], payload.get("meta") or {}):
+            raise CairnError(f"{payload['name']}: this connection has no access to that repo or name")
         prev = self.heads.get(doc_id) or self.store.projection.head(doc_id)
         ev = Event.new(node=self.store.config.node, ts=clock.timestamp(), op=op, doc_id=doc_id,
                        payload=payload, prev=None if op in CREATE_OPS else prev)
@@ -100,8 +122,9 @@ class Verifier:
 
 
 class Store:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, hidden: Hidden = Hidden()):  # noqa: B008 (frozen)
         self.config = config
+        self.hidden = hidden
         config.data_dir.mkdir(parents=True, exist_ok=True)
         self.log = EventLog(config.logs_dir, config.node)
         self.projection = Projection(config.db_path)

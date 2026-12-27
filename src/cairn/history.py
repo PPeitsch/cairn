@@ -106,7 +106,7 @@ def log(store: Store, ref: str | None = None, limit: int | None = None) -> list[
     """The newest events first: of one doc (with its divergent branches and orphans, if any) or
     of the whole database."""
     db = store.projection.db
-    sql = ("SELECT e.id, e.ts, e.node, e.op, e.status, coalesce(d.name, e.doc_id) AS name "
+    sql = ("SELECT e.id, e.doc_id, e.ts, e.node, e.op, e.status, coalesce(d.name, e.doc_id) AS name "
            "FROM events e LEFT JOIN docs d ON d.id = e.doc_id "
            "LEFT JOIN revisions r ON r.event_id = e.id")
     params: tuple = ()
@@ -116,10 +116,13 @@ def log(store: Store, ref: str | None = None, limit: int | None = None) -> list[
         params = (docs.find(store, ref).id,)
     else:
         sql += " ORDER BY e.ts DESC, e.rowid DESC"
-    if limit:
+    if limit and not store.hidden:
         sql += f" LIMIT {int(limit)}"
-    return [LogLine(r["id"], r["ts"], r["node"], r["op"], r["name"], r["status"])
-            for r in db.execute(sql, params)]
+    rows = db.execute(sql, params).fetchall()
+    if store.hidden:
+        seen = {d.id for d in docs.all_docs(store)}
+        rows = [r for r in rows if r["doc_id"] in seen][:limit or None]
+    return [LogLine(r["id"], r["ts"], r["node"], r["op"], r["name"], r["status"]) for r in rows]
 
 
 # ──────────────────────────────────────────────────────────────── divergent branches
@@ -154,7 +157,7 @@ def branches(store: Store, doc: Doc) -> list[Branch]:
     return out
 
 
-def _change(cur: Doc, target: DocState) -> dict:
+def change(cur: Doc, target: DocState) -> dict:
     """The payload that takes the doc from its current state to `target`'s."""
     p: dict = {}
     if target.body != cur.body:
@@ -195,7 +198,7 @@ def resolve(store: Store, ref: str, keep: str) -> tuple[Doc, int]:
                 raise CairnError(f"{keep} is not the tip of a branch of {doc.name}"
                                  + (" (ambiguous)" if found else "") + ": `cairn resolve "
                                  f"{doc.name}` lists them")
-            payload = _change(doc, found[0].state)
+            payload = change(doc, found[0].state)
         w.emit("resolve", doc.id, {**payload, "resolves": resolves})
     return docs.get(store, doc.id), len(resolves)
 

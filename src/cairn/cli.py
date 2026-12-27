@@ -20,6 +20,7 @@ from cairn import (
     history,
     integrate,
     keys,
+    limits,
     reading,
     sync,
     tree,
@@ -27,7 +28,7 @@ from cairn import (
 )
 from cairn.context import repo_of_path
 from cairn.markdown import first_sentences, fmt_date
-from cairn.store import CairnError, Store
+from cairn.store import CairnError, Hidden, Store
 
 
 def _open() -> Store:
@@ -184,6 +185,28 @@ def cmd_list(args) -> int:
                 _print_scope(store, s, args.by_repo)
         else:
             _print_scope(store, args.scope, args.by_repo)
+    return 0
+
+
+def cmd_undo(args) -> int:
+    with _open() as store:
+        since = limits.parse_since(args.since)
+        if args.node != store.config.node and args.node not in store.config.peers:
+            raise CairnError(f"There is no node called {args.node} (`cairn peers` lists them).")
+        r = limits.undo(store, args.node, since, args.apply)
+    for name, n in r.reverted:
+        print(f"  back to before {n} change(s): {name}")
+    for name in r.created:
+        print(f"  created by {args.node}, deleted: {name}")
+    for name, why in r.skipped:
+        print(f"  left alone: {name} ({why})")
+    n = len(r.reverted) + len(r.created)
+    if not n:
+        print(f"Nothing to undo from {args.node} since {args.since}.")
+    elif args.apply:
+        print(f"Undone in {n} doc(s).")
+    else:
+        print(f"{n} doc(s) would change. Nothing was written: --apply does it.")
     return 0
 
 
@@ -555,10 +578,15 @@ def cmd_mcp(args) -> int:
         if args.token_file or args.allowed_host or args.oauth or args.public_url or args.redirect_uri:
             raise CairnError("--token-file, --allowed-host, --oauth, --public-url and --redirect-uri "
                              "only go with --http")
+        if args.limited or args.hide_repo or args.hide_name:
+            raise CairnError("--limited, --hide-repo and --hide-name only go with --http")
         mcp_server.run()
         return 0
     if not args.path.startswith("/"):
         raise CairnError(f"--path has to start with /: {args.path}")
+    if (args.hide_repo or args.hide_name) and not args.limited:
+        raise CairnError("--hide-repo and --hide-name only go with --limited")
+    lim = limits.Limits(Hidden(frozenset(args.hide_repo), tuple(args.hide_name))) if args.limited else None
     oauth = None
     if args.oauth:
         from urllib.parse import urlsplit
@@ -585,7 +613,7 @@ def cmd_mcp(args) -> int:
         raise CairnError("--public-url and --redirect-uri only go with --oauth")
     token = mcp_server.load_token(Path(args.token_file).expanduser() if args.token_file else None,
                                   required=not args.oauth)
-    mcp_server.run_http(token, args.host, args.port, args.path, args.allowed_host, oauth)
+    mcp_server.run_http(token, args.host, args.port, args.path, args.allowed_host, oauth, lim)
     return 0
 
 
@@ -862,6 +890,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("doc", nargs="?")
     p.set_defaults(func=cmd_restore)
 
+    p = sub.add_parser("undo", help="takes back what a node wrote since a given time")
+    p.add_argument("--node", required=True, help="the node whose changes are undone, e.g. the one "
+                   "that serves the MCP")
+    p.add_argument("--since", required=True, help="local date or date and time: 2026-03-10T14:30")
+    p.add_argument("--apply", action="store_true", help="do it (without it, only shows what it would do)")
+    p.set_defaults(func=cmd_undo)
+
     p = sub.add_parser("list", help="lists the docs (default: the open ones)")
     p.add_argument("scope", nargs="?", default="wip", choices=["wip", "done", "ref", "all"])
     p.add_argument("--by-repo", action="store_true",
@@ -965,6 +1000,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allowed-host", action="append", default=[], metavar="HOST",
                    help="with --http: a Host header to accept, e.g. the proxy's public name "
                    "(repeatable; without it the Host is not checked)")
+    p.add_argument("--limited", action="store_true",
+                   help="with --http: no deleting or renaming (they are left as requests) and no "
+                   "edit that wipes a doc")
+    p.add_argument("--hide-repo", action="append", default=[], metavar="REPO",
+                   help="with --limited: a repo whose docs are not served (repeatable)")
+    p.add_argument("--hide-name", action="append", default=[], metavar="PATTERN",
+                   help="with --limited: docs whose name matches are not served, e.g. '*vps_*' "
+                   "(repeatable)")
     p.add_argument("--oauth", action="store_true",
                    help="with --http: also sign clients in with OAuth (cairn's own single-user server, "
                    "passphrase and TOTP code); the --token-file token keeps working and is optional")

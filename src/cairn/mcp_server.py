@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import hmac
 import os
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 
@@ -30,9 +31,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from cairn import __version__, config, docs, edit, history, mcp_oauth, reading, tree
+from cairn import __version__, config, docs, edit, history, limits, mcp_oauth, reading, tree
 from cairn.context import repo_of_path
-from cairn.store import CairnError, Store
+from cairn.store import CairnError, Hidden, Store
 
 INSTRUCTIONS = """\
 cairn keeps the working docs (diagnoses, plans, references) and the handoffs between
@@ -109,6 +110,17 @@ Remote server
   cairn_handoff_take.
 """
 
+LIMITED_INSTRUCTIONS = """
+
+Limited connection
+- Deleting, renaming, restoring and checking are not available here. When the user asks to delete
+  or rename a doc, use cairn_request: it leaves the request on the doc, and the user settles it on
+  their own machine. Work left unfinished is closed with cairn_close `discard`, which is available.
+- An edit cannot empty a doc or cut it to less than half. Prefer `old_text`/`new_text` to
+  replacing the whole `body`.
+- Some repos may be hidden: their docs are not found or listed. Say so if the user asks for one.
+"""
+
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 # reversible (`restore`), but the doc leaves every listing: the client may ask before it
@@ -117,8 +129,13 @@ DELETE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint
 Scope = Literal["wip", "done", "ref", "all"]
 
 
+# the limits of the server whose tool is running (None: no limits, as over stdio)
+_LIMITS: ContextVar[limits.Limits | None] = ContextVar("cairn_limits", default=None)
+
+
 def _open() -> Store:
-    return Store(config.load())
+    lim = _LIMITS.get()
+    return Store(config.load(), lim.hidden if lim else Hidden())
 
 
 def _cwd_repo(store: Store, repo: str | None) -> str:
@@ -131,14 +148,18 @@ def _scopes(scope: str) -> tuple[str, ...]:
     return docs.SCOPES if scope == "all" else (scope,)
 
 
-def _tool_errors(fn):
-    """User-facing errors come back as a tool error, with their message."""
+def _tool_errors(fn, lim: limits.Limits | None = None):
+    """User-facing errors come back as a tool error, with their message. `lim`: the limits the
+    tool runs under."""
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
+        token = _LIMITS.set(lim)
         try:
             return fn(*args, **kwargs)
         except (CairnError, config.ConfigError) as e:
             raise ToolError(str(e)) from None
+        finally:
+            _LIMITS.reset(token)
     return wrapper
 
 
@@ -202,7 +223,8 @@ def cairn_search(pattern: str, scope: Scope = "all", fts: bool = False) -> str:
             return "\n".join([docs.fts_header(pattern, found, total),
                               *(f"{_line(h.doc)}\n    {h.snippet}" for h in found)])
         hits, total = docs.search(store, pattern, _scopes(scope))
-        files = tree.search_files(store, pattern, _scopes(scope))
+        # loose files have no repo to tell whether they are hidden
+        files = [] if _LIMITS.get() else tree.search_files(store, pattern, _scopes(scope))
     if not hits and not files:
         return f'Search "{pattern}": no matches in {total} docs.'
     max_docs, max_lines = store.config.search_max_docs, store.config.search_max_lines
@@ -278,6 +300,10 @@ def cairn_edit(doc: str, old_text: str | None = None, new_text: str | None = Non
                 raise ToolError(f"old_text appears {n} times in the body of {d.name}: it has to "
                                 "appear exactly once (add context)")
             new_body = d.body.replace(old_text, new_text, 1)
+        if _LIMITS.get():
+            if new_body is not None:
+                limits.check_body(store, d, new_body)
+            limits.check_fields(store, d, set_fields, unset_fields)
         r = edit.apply(store, d.id, body=new_body, set_=set_fields, unset=unset_fields,
                        expected_head=d.head)
     outcome = "Saved" if r.extra.get("changed") else "No changes"
@@ -449,6 +475,15 @@ def cairn_handoff_drop(note: str, reason: str | None = None) -> str:
     return f"Handoff discarded: {r.doc.name} (archived)"
 
 
+def cairn_request(doc: str, action: Literal["delete", "rename"], detail: str) -> str:
+    """Asks the user to delete or rename a doc, which this connection cannot do. `detail`: the
+    reason to delete it, or the whole new name. The request stays on the doc until the user
+    settles it on their own machine; a new one replaces it. Only when the user asks for it."""
+    with _open() as store:
+        r = limits.request(store, doc, action, detail)
+    return f"Request left on {r.doc.name}: {r.doc.meta[docs.REQUEST]}"
+
+
 TOOLS = [
     (cairn_list, READ), (cairn_next, READ), (cairn_search, READ), (cairn_show, READ),
     (cairn_weekly, READ),
@@ -458,6 +493,12 @@ TOOLS = [
     (cairn_handoff_drop, WRITE), (cairn_rename, WRITE), (cairn_delete, DELETE),
     (cairn_restore, WRITE),
 ]
+
+
+# with limits: no renaming (it edits every doc that mentions the name, the hidden ones too), no
+# deleting or restoring, and no check, which reports on the whole database
+NOT_LIMITED = {cairn_rename, cairn_delete, cairn_restore, cairn_check}
+LIMITED_TOOLS = [*((fn, hints) for fn, hints in TOOLS if fn not in NOT_LIMITED), (cairn_request, WRITE)]
 
 
 def instructions() -> str:
@@ -475,14 +516,15 @@ def instructions() -> str:
 
 
 def build_server(remote: bool = False, auth: AuthSettings | None = None,
-                 provider: OAuthAuthorizationServerProvider | None = None) -> MCPServer:
+                 provider: OAuthAuthorizationServerProvider | None = None,
+                 lim: limits.Limits | None = None) -> MCPServer:
     """`remote`: served over HTTP, where the server's directory says nothing about the repo.
-    `auth` and `provider`: the OAuth server, with `--oauth`."""
-    text = instructions() + (REMOTE_INSTRUCTIONS if remote else "")
+    `auth` and `provider`: the OAuth server, with `--oauth`. `lim`: with `--limited`."""
+    text = instructions() + (REMOTE_INSTRUCTIONS if remote else "") + (LIMITED_INSTRUCTIONS if lim else "")
     server = MCPServer("cairn", instructions=text, version=__version__, auth=auth,
                        auth_server_provider=provider)
-    for fn, hints in TOOLS:
-        server.add_tool(_tool_errors(fn), annotations=hints, structured_output=False)
+    for fn, hints in LIMITED_TOOLS if lim else TOOLS:
+        server.add_tool(_tool_errors(fn, lim), annotations=hints, structured_output=False)
     return server
 
 
@@ -587,7 +629,7 @@ class OAuthGate:
 
 
 def http_app(token: str | None, path: str = "/mcp", allowed_hosts: list[str] | None = None,
-             oauth: mcp_oauth.OAuthOptions | None = None):
+             oauth: mcp_oauth.OAuthOptions | None = None, lim: limits.Limits | None = None):
     """The Streamable HTTP app behind the token check. Stateless, with JSON responses: every
     tool call is a request and its answer. `allowed_hosts`: the `Host` values accepted (the
     public name the reverse proxy forwards); without them the `Host` header is not checked and
@@ -601,7 +643,7 @@ def http_app(token: str | None, path: str = "/mcp", allowed_hosts: list[str] | N
     if oauth is None:
         if not token:
             raise CairnError("the HTTP transport needs a token")
-        app = build_server(remote=True).streamable_http_app(
+        app = build_server(remote=True, lim=lim).streamable_http_app(
             streamable_http_path=path, stateless_http=True, json_response=True,
             transport_security=security)
         return BearerAuth(app, token)
@@ -616,7 +658,7 @@ def http_app(token: str | None, path: str = "/mcp", allowed_hosts: list[str] | N
         revocation_options=RevocationOptions(enabled=True),
     )
     provider = mcp_oauth.CairnOAuthProvider(oauth, resource, token)
-    server = build_server(remote=True, auth=auth, provider=provider)
+    server = build_server(remote=True, auth=auth, provider=provider, lim=lim)
     server.custom_route("/login", methods=["GET", "POST"], include_in_schema=False)(provider.login)
     app = server.streamable_http_app(streamable_http_path=path, stateless_http=True, json_response=True,
                                      transport_security=security)
@@ -624,6 +666,7 @@ def http_app(token: str | None, path: str = "/mcp", allowed_hosts: list[str] | N
 
 
 def run_http(token: str | None, host: str = "127.0.0.1", port: int = 8738, path: str = "/mcp",
-             allowed_hosts: list[str] | None = None, oauth: mcp_oauth.OAuthOptions | None = None) -> None:
+             allowed_hosts: list[str] | None = None, oauth: mcp_oauth.OAuthOptions | None = None,
+             lim: limits.Limits | None = None) -> None:
     import uvicorn
-    uvicorn.run(http_app(token, path, allowed_hosts, oauth), host=host, port=port, log_level="info")
+    uvicorn.run(http_app(token, path, allowed_hosts, oauth, lim), host=host, port=port, log_level="info")
