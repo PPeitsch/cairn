@@ -359,6 +359,9 @@ def test_login_page(client):
     assert r.status_code == 200
     assert "claude.ai" in r.text and 'name="passphrase"' in r.text and 'name="code"' in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    # a browser would send `Origin: null`, or not follow the redirect to the callback
+    assert r.headers["referrer-policy"] == "same-origin"
+    assert "form-action" not in r.headers["content-security-policy"]
     assert r.headers["cache-control"] == "no-store"
     assert client.get("/login", params={"request": "made-up"}).status_code == 400
 

@@ -23,6 +23,8 @@ from cairn.docs import REQUEST, Doc, Result
 from cairn.projection import DocState
 from cairn.store import CairnError, Hidden, Store
 
+ACCESS = ("the docs of this cairn that are not hidden from it: reading and writing, but not deleting "
+          "or renaming")
 MIN_GUARDED = 500      # under this many characters, only emptying the doc is refused
 
 
