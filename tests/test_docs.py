@@ -420,12 +420,12 @@ def test_handoff_new_and_take_archives(store, repo, capsys):
     out = run(capsys, "handoff", "take").out
     assert f"Handoff taken: {name}" in out and "## Read first" in out
     h = docs.find(store, name)
-    assert (h.scope, h.status, h.meta["taken"]) == ("done", "taken", HOY)
+    assert (h.scope, h.status, h.meta["closed"]) == ("done", "taken", HOY)
     assert "is no longer pending" in run(capsys, "handoff", "take", name, ok=False).err
     # taken by mistake: back to pending
     run(capsys, "reopen", name)
     h = docs.find(store, name)
-    assert (h.scope, h.status) == ("wip", "pending") and "taken" not in h.meta
+    assert (h.scope, h.status) == ("wip", "pending") and "closed" not in h.meta
 
 
 def test_handoff_drop_and_close_is_refused(store, repo, capsys):
@@ -433,7 +433,7 @@ def test_handoff_drop_and_close_is_refused(store, repo, capsys):
     assert "archived with `handoff take`" in run(capsys, "close", name, ok=False).err
     run(capsys, "handoff", "drop", name, "ya no aplica")
     h = docs.find(store, name)
-    assert (h.status, h.meta["dropped"], h.meta["note"]) == ("dropped", HOY, "ya no aplica")
+    assert (h.status, h.meta["closed"], h.meta["note"]) == ("dropped", HOY, "ya no aplica")
     assert "No pending handoffs" in run(capsys, "handoff", "list").out
     assert "is not a handoff" in (run(capsys, "new", "a", "b") and
                                   run(capsys, "handoff", "drop", f"{HOY}_a_b", ok=False).err)

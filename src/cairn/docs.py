@@ -86,10 +86,7 @@ class Doc:
         return f"_{self.scope}/{self.name}.md"
 
     def date_closed(self) -> str:
-        for k in ("closed", "taken", "dropped"):
-            if self.meta.get(k):
-                return str(self.meta[k])
-        return self.last_event[:10]
+        return str(self.meta.get("closed") or self.last_event[:10])
 
 
 def _doc_from_row(store: Store, r) -> Doc:
@@ -293,7 +290,7 @@ def reopen(store: Store, ref: str, reason: str | None = None) -> Result:
             raise CairnError(f"{doc.name} is not closed (it is in {doc.scope}).")
         if doc.type == "handoff":
             # taken by mistake, or the conversation was cut short: it waits for the next one again
-            change = {"set": {"status": "pending"}, "unset": ["taken", "dropped", "closed"]}
+            change = {"set": {"status": "pending"}, "unset": ["closed"]}
         else:
             change = {"set": {"status": "in_progress"}, "unset": ["closed"]}
         change["set"]["reopened"] = clock.today()
@@ -678,13 +675,11 @@ def check(store: Store) -> list[str]:
             if doc.status not in OPEN_STATES | CLOSED_STATES:
                 problems.append(f"{n} has status '{doc.status}' (unknown)")
         if doc.type == "handoff":
-            if doc.scope == "done" and not (doc.meta.get("taken") or doc.meta.get("dropped")):
-                problems.append(f"{n} is an archived handoff without `taken:` or `dropped:`")
             age = handoff_age(doc)
             if doc.scope == "wip" and age is not None and age > store.config.handoff_stale_days:
                 problems.append(f"{n} is a handoff not taken for {age} days: "
                                 "`handoff take` or `handoff drop`")
-        elif doc.scope == "done" and not doc.meta.get("closed"):
+        if doc.scope == "done" and not doc.meta.get("closed"):
             problems.append(f"{n} is closed without `closed:`: weekly falls back to the last change")
         for kind, dst in doc.links:
             if dst in deleted:
@@ -854,8 +849,7 @@ def _archive_handoff(store: Store, ref: str | None, repo: str, status: str,
     second one sees it is no longer pending, so they do not both use it."""
     with store.writer() as w:
         doc = _pick_handoff(store, ref, repo)
-        # the status and the field with its date have the same name: `taken` / `dropped`
-        change: dict = {"set": {"status": status, status: clock.today()}, "unset": ["reopened"]}
+        change: dict = {"set": {"status": status, "closed": clock.today()}, "unset": ["reopened"]}
         if reason:
             change["set"]["note"] = reason
         else:

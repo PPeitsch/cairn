@@ -11,6 +11,16 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-27
+
+### Changed
+
+- A handoff's closing date is in `closed:`, like every other doc's, instead of in a field named
+  after its status (`taken: <date>`, `dropped: <date>`). `status` still says `taken` or `dropped`.
+  Nothing to do by hand: the dates already in the log are read as `closed`, and the first command
+  rebuilds the projection. Until it is upgraded, an older node syncs all the same, but its `cairn
+  check` reports the handoffs a newer one archived as having no date.
+
 ## [0.12.1] - 2026-12-27
 
 ### Fixed
@@ -226,7 +236,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/PPeitsch/cairn/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/PPeitsch/cairn/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/PPeitsch/cairn/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/PPeitsch/cairn/compare/v0.10.0...v0.11.0

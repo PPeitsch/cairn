@@ -6,6 +6,10 @@ never rewritten: those names are read as aliases, forever. Everything that turns
 input into a doc's state goes through here (`projection.fold`, `edit`, `migrate wip-doc import`),
 so the rest of the code only ever sees the canonical names.
 
+Until 0.12 a handoff's closing date was called like its status (`taken: <date>`, `dropped: <date>`);
+since then every doc has it in `closed`, and those two are read as aliases of it. As values of
+`status` they stay.
+
 Only the vocabulary is translated: values such as `repo:`, `note:` or a doc's body are content.
 """
 
@@ -19,8 +23,10 @@ FIELD_ALIASES = {
     "nota": "note",
     "fecha": "date",
     "cerrado": "closed",
-    "usada": "taken",
-    "descartada": "dropped",
+    "taken": "closed",
+    "dropped": "closed",
+    "usada": "closed",
+    "descartada": "closed",
     "reabierto": "reopened",
     "actualizado": "updated",
     "autor": "author",
