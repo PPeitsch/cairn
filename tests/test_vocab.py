@@ -83,7 +83,7 @@ def test_old_handoffs_and_links(store):
                                     "links": [["plan", plan]]})
     assert [d.name for d in docs.pending_handoffs(store, "web")] == [f"{HOY}_api_HANDOFF_seguir"]
     r = docs.handoff_take(store, None, "web")
-    assert (r.doc.status, r.doc.meta["taken"], r.doc.meta["to"]) == ("taken", HOY, ["web", "api"])
+    assert (r.doc.status, r.doc.meta["closed"], r.doc.meta["to"]) == ("taken", HOY, ["web", "api"])
     assert docs.reopen(store, r.doc.name, "de nuevo").doc.status == "pending"
     # an old link removed with its old name
     a, b = new_doc_id(), new_doc_id()
@@ -93,6 +93,23 @@ def test_old_handoffs_and_links(store):
     assert docs.get(store, a).links == [["origin", b]]
     _emit(store, "unlink", a, {"link_remove": [["origin", b]]})
     assert docs.get(store, a).links == []
+
+
+def test_a_handoff_closed_under_its_old_date_names(store):
+    """`taken: <date>` / `dropped: <date>` (and in Spanish), as versions up to 0.12 wrote them."""
+    for i, (field, status) in enumerate((("taken", "taken"), ("dropped", "dropped"),
+                                         ("usada", "taken"), ("descartada", "dropped"))):
+        h = new_doc_id()
+        _emit(store, "handoff_new", h, {"name": f"2026-03-01_api_HANDOFF_n{i}", "body": "# h\n", "meta": {
+            "type": "handoff", "status": "pending", "date": "2026-03-01", "repo": "api"}})
+        _emit(store, "handoff_take", h, {"set": {"status": field, field: "2026-03-05"}})
+        doc = docs.get(store, h)
+        assert (doc.status, doc.meta["closed"], doc.date_closed()) == (status, "2026-03-05", "2026-03-05")
+        assert "taken" not in doc.meta and "dropped" not in doc.meta
+        # reopened by an old node
+        _emit(store, "reopen", h, {"set": {"status": "pending"}, "unset": ["taken", "dropped", "closed"]})
+        assert "closed" not in docs.get(store, h).meta
+    assert docs.check(store) == []
 
 
 def test_hand_input_in_spanish_is_saved_in_english(store):

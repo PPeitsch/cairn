@@ -34,7 +34,7 @@ from pathlib import Path
 from cairn import __version__, vocab
 from cairn.events import CREATE_OPS, Event
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # statuses that leave the doc closed (the `done` scope)
 CLOSED_STATES = frozenset({"resolved", "completed", "discarded", "archived", "taken", "dropped"})
@@ -106,11 +106,7 @@ class DocState:
 
     @property
     def closed(self) -> str | None:
-        # a handoff is not closed: it is taken or dropped, and that date acts as the closing date
-        for k in ("closed", "taken", "dropped"):
-            if self.meta.get(k):
-                return str(self.meta[k])
-        return None
+        return str(self.meta["closed"]) if self.meta.get("closed") else None
 
     @property
     def title(self) -> str:
