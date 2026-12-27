@@ -38,6 +38,7 @@ SCOPES = ("wip", "done", "ref")
 ICON = {"bug": "[bug]  ", "plan": "[plan] ", "ref": "[ref]  ", "infra": "[infra]", "handoff": "[handoff]"}
 LINK_KINDS = ("plan", "origin", "references")   # the ones that go into the front-matter as paths
 CROSS_REPO = "cross-repo"                       # `repo:` of what spans several (or none)
+REQUEST = "request"                             # what a limited connection asks for (`limits`)
 _NAME_RE = re.compile(r"^[\w.+-]+$")
 
 
@@ -99,17 +100,23 @@ def _doc_from_row(store: Store, r) -> Doc:
                divergent=bool(r["divergent"]), links=links)
 
 
+def visible(store: Store, doc: Doc) -> bool:
+    """Whether this reader sees the doc (`store.Hidden`)."""
+    return not store.hidden or not store.hidden.matches(doc.name, doc.meta)
+
+
 def all_docs(store: Store, scopes: tuple[str, ...] = SCOPES) -> list[Doc]:
     """The docs in those scopes, most recently touched first."""
     marks = ",".join("?" * len(scopes))
     rows = store.projection.db.execute(
         f"SELECT * FROM docs WHERE scope IN ({marks}) ORDER BY last_event DESC, name", scopes).fetchall()
-    return [_doc_from_row(store, r) for r in rows]
+    return [d for d in (_doc_from_row(store, r) for r in rows) if visible(store, d)]
 
 
 def get(store: Store, doc_id: str) -> Doc | None:
     r = store.projection.db.execute("SELECT * FROM docs WHERE id = ?", (doc_id,)).fetchone()
-    return _doc_from_row(store, r) if r else None
+    doc = _doc_from_row(store, r) if r else None
+    return doc if doc and visible(store, doc) else None
 
 
 def normalize_ref(ref: str) -> str:
@@ -130,6 +137,7 @@ def find(store: Store, ref: str) -> Doc:
     if not rows:
         rows = db.execute("SELECT * FROM docs WHERE id IN (SELECT doc_id FROM revisions "
                           "WHERE name = ?)", (name,)).fetchall()
+    rows = [r for r in rows if visible(store, _doc_from_row(store, r))]
     if not rows:
         raise CairnError(f"Not found: {ref}")
     if len(rows) > 1:
@@ -457,7 +465,10 @@ def rename(store: Store, ref: str, new_name: str) -> Result:
             raise CairnError(f"{new_name} does not start with a YYYY-MM-DD_ date: only "
                              "references go without one.")
         rx = _mention_re(old)
-        w.emit("rename", doc.id, {"name": new_name, **_mention_changes(doc, rx, new_name)})
+        change = _mention_changes(doc, rx, new_name)
+        change.get("set", {}).pop(REQUEST, None)       # renaming it settles the request
+        w.emit("rename", doc.id, {"name": new_name, **change,
+                                  **({"unset": [REQUEST]} if REQUEST in doc.meta else {})})
         touched = []
         for other in all_docs(store):
             if other.id == doc.id:
@@ -483,7 +494,8 @@ def delete(store: Store, ref: str, reason: str | None = None) -> Result:
         change = {"deleted": clock.today()}
         if reason:
             change["deleted_reason"] = reason
-        w.emit("delete", doc.id, {"set": change})
+        w.emit("delete", doc.id, {"set": change,
+                                  **({"unset": [REQUEST]} if REQUEST in doc.meta else {})})
     if incoming:
         warnings.append(f"[note] {len(incoming)} doc(s) still link to it: {', '.join(incoming)}. "
                         "`check` reports them; `restore` or `link ... --remove` settles it.")
@@ -590,7 +602,10 @@ def search_fts(store: Store, query: str, scopes: tuple[str, ...] = SCOPES,
     def run(q: str) -> tuple[list[sqlite3.Row], int]:
         rows = store.projection.db.execute(
             f"SELECT d.*, snippet(docs_fts, -1, '«', '»', ' … ', 20) AS snippet {where} "
-            "ORDER BY bm25(docs_fts) LIMIT ?", (q, *scopes, limit)).fetchall()
+            "ORDER BY bm25(docs_fts) LIMIT ?", (q, *scopes, -1 if store.hidden else limit)).fetchall()
+        if store.hidden:
+            rows = [r for r in rows if visible(store, _doc_from_row(store, r))]
+            return rows[:limit], len(rows)
         total = store.projection.db.execute(f"SELECT count(*) {where}", (q, *scopes)).fetchone()[0]
         return rows, total
 
@@ -650,6 +665,9 @@ def check(store: Store) -> list[str]:
     deleted = {d.id: d.name for d in deleted_docs(store)}
     for doc in all_docs(store):
         n = doc.name
+        if doc.meta.get(REQUEST):
+            problems.append(f"{n} has a request waiting: {doc.meta[REQUEST]} (do it, or "
+                            f"`cairn edit {n} --unset {REQUEST}`)")
         if doc.divergent:
             problems.append(f"{n} has divergent branches: `cairn resolve {n}` to see them and pick one")
         if doc.meta.get("type") not in DOC_TYPES:
@@ -761,7 +779,19 @@ def next_up(store: Store, repo: str = "", items: int = 5) -> list[str]:
     if notes := pending_handoffs(store, repo):
         out += ["", "pending handoffs:",
                 *(f"  {handoff_line(d, store.config.handoff_stale_days)}" for d in notes)]
+    if asked := requests(store, repo):
+        out += ["", "requests waiting for the user:", *(f"  {request_line(d)}" for d in asked)]
     return out
+
+
+def requests(store: Store, repo: str = "") -> list[Doc]:
+    """The docs with a request (to delete or rename them) waiting for the user."""
+    return sorted((d for d in all_docs(store)
+                   if d.meta.get(REQUEST) and (not repo or repo_label(d) == repo)), key=lambda d: d.name)
+
+
+def request_line(doc: Doc) -> str:
+    return f"{doc.name}  ({doc.meta[REQUEST]})"
 
 
 def handoff_line(doc: Doc, stale: int = 14) -> str:
@@ -864,6 +894,23 @@ def handoff_drop(store: Store, ref: str, reason: str | None = None) -> Result:
 
 def handoff_hook_context(store: Store, repo: str, cmd: str = "cairn") -> str | None:
     """The text the SessionStart hook adds as context, or None if nothing is pending."""
+    blocks = [b for b in (_handoffs_context(store, repo, cmd), _requests_context(store, repo, cmd)) if b]
+    return "\n\n".join(blocks) or None
+
+
+def _requests_context(store: Store, repo: str, cmd: str) -> str | None:
+    asked = requests(store, repo)
+    if not asked:
+        return None
+    return "\n".join([
+        f"cairn: {len(asked)} request(s) to delete or rename docs, left from a limited connection:",
+        *(f"  - {request_line(d)}" for d in asked),
+        "Do not carry them out on your own: tell the user in your first reply and ask about each one. "
+        "If they agree, use `cairn_delete` or `cairn_rename` (they clear the request); if not, "
+        f"`{cmd} edit <doc> --unset {REQUEST}`."])
+
+
+def _handoffs_context(store: Store, repo: str, cmd: str) -> str | None:
     pend = pending_handoffs(store, repo)
     if not pend:
         return None

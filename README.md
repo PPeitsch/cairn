@@ -488,6 +488,34 @@ sessions` lists the clients and their sessions, and `cairn mcp oauth revoke` sig
 With `--oauth`, every route refuses a `Host` other than the `--allowed-host` names, and the login
 form refuses a submission whose `Origin` is not the public URL.
 
+#### Limiting what it can do
+
+A connector reads mail, web pages and whatever else its user points it at, so it can end up
+following somebody else's instructions with a valid session. `--limited` keeps that small:
+
+```ini
+ExecStart=%h/.local/bin/cairn mcp --http --limited --hide-repo infra ...
+```
+
+- `--hide-repo` (repeatable) leaves out the docs of a repo, and the handoffs for it: they are not
+  listed, found or searched, and nothing can be created there. `--hide-name '*vps_*'` does the same
+  by name, for docs of a topic filed under another repo or `cross-repo`. What the visible docs say
+  about a hidden one is still visible.
+- An edit cannot empty a doc, nor leave it under half of what another node last wrote.
+- Deleting and renaming are not served. `cairn_request` leaves them as a request on the doc, which
+  the `SessionStart` hook, `cairn next` and `cairn check` show on your nodes until you do it or drop
+  it (`cairn edit <doc> --unset request`).
+
+Every version stays in the log, whoever wrote it. To take back everything a node wrote since a
+given time (the node is the one that serves the MCP):
+
+```bash
+cairn undo --node vps --since 2026-03-10T14:30            # shows what it would do
+cairn undo --node vps --since 2026-03-10T14:30 --apply
+```
+
+A doc that another node changed afterwards is left alone, and named.
+
 ### Files that are not docs
 
 Scripts, generated reports and CSV files do not go into cairn. If they live under the projects
