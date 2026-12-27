@@ -11,6 +11,23 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
+### Added
+
+- `cairn mcp --http --limited`: a server for an agent that should not have the whole run of the
+  docs, such as a connector in the Claude apps. An edit cannot empty a doc or cut it to less than
+  half of what another node last wrote; deleting, renaming, restoring and `cairn_check` are not
+  served. `--hide-repo <repo>` (repeatable) leaves out the docs of a repo and the handoffs for it, and
+  `--hide-name <pattern>` those whose name matches (`*vps_*`).
+  Without `--limited` the server works as before.
+- The `cairn_request` tool, only with `--limited`: asks to delete or rename a doc. The request stays
+  in the doc's `request:` field, and `cairn next`, `cairn check` and the `SessionStart` hook show it
+  until the doc is deleted or renamed, or the field is removed.
+- `cairn undo --node <node> --since <date>`: takes every doc back to how it was before what that
+  node wrote since then. It shows what it would do; `--apply` does it. Docs somebody else changed
+  afterwards are left alone.
+
 ## [0.11.0] - 2026-12-25
 
 ### Added
@@ -199,7 +216,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/PPeitsch/cairn/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/PPeitsch/cairn/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/PPeitsch/cairn/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/PPeitsch/cairn/compare/v0.8.0...v0.9.0
