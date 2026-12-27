@@ -456,6 +456,7 @@ def test_handoff_hook_by_repo_and_source(store, repo, env, capsys, monkeypatch):
     run(capsys, "handoff", "new", "x", "cruzado", "--to", "repo", "--to", "otro")
     ctx = hook_ctx(capsys, monkeypatch, repo / ".")
     assert "2 pending handoff(s) for repo" in ctx and "ask whether to take it" in ctx
+    assert "do not bring it up again" in ctx
     assert "cairn handoff take" in ctx
     assert "1 pending handoff(s) for otro" in hook_ctx(capsys, monkeypatch, otro)
     assert "2 pending handoff(s) for the projects root" in hook_ctx(capsys, monkeypatch, env / "projects")

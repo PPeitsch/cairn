@@ -97,8 +97,10 @@ Names
 Handoffs (notes for the next conversation)
 - To pass a request or context to the next conversation: cairn_handoff_new. The note points
   to the plan (plan=...), it does not copy it, and it asks for nothing destructive.
-- If there is a pending handoff at startup, tell the user and ask whether to take it: do not
-  take it or follow it on your own. Taking it (cairn_handoff_take) returns it and archives it.
+- If there is a pending handoff at startup, tell the user once, in one line of the first reply: do
+  not take it or follow it on your own. After that do not bring it up again (not at the end of a
+  reply, not in a summary, not as a next step) nor offer to write one, unless the user asks about
+  handoffs or to read the docs. Taking it (cairn_handoff_take) returns it and archives it.
 """
 
 REMOTE_INSTRUCTIONS = """
