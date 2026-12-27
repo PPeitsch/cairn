@@ -11,6 +11,18 @@ then every build reported 0.0.1); their tags point at the merge that closed each
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-27
+
+### Changed
+
+- Pending handoffs, and requests to delete or rename, are announced once: the `SessionStart` hook and
+  the MCP instructions now tell the agent to mention them in its first reply and not to bring them up
+  again unless the user asks. Agents kept repeating them at the end of their replies.
+
+### Upgrading
+
+- Nodes with their own MCP instructions (`[mcp] instructions`) have to make the same change in them.
+
 ## [0.13.0] - 2026-12-27
 
 ### Changed
@@ -236,7 +248,8 @@ then every build reported 0.0.1); their tags point at the merge that closed each
   rotation and restore of a node from a peer.
 - Every user preference comes from the config.
 
-[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/PPeitsch/cairn/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/PPeitsch/cairn/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/PPeitsch/cairn/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/PPeitsch/cairn/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/PPeitsch/cairn/compare/v0.11.0...v0.12.0
